@@ -15,7 +15,7 @@ public class PlayerInputMovement : MonoBehaviour, IMovement
         fishCore = GetComponent<FishCore>();
     }
 
-    public void Tick(Rigidbody2D rb, float currentSpeed)
+    public void Tick(Rigidbody rb, float currentSpeed)
     {
         if (!IsActive || rb == null) return;
 
@@ -27,10 +27,10 @@ public class PlayerInputMovement : MonoBehaviour, IMovement
             if (fishCore != null) fishCore.SetBoosting(Input.GetKey(KeyCode.Space));
         }
 
-        Vector2 nextPos = rb.position + moveDirection * currentSpeed * Time.fixedDeltaTime;
+        Vector2 nextPos = (Vector2)rb.position + moveDirection * currentSpeed * Time.fixedDeltaTime;
         if (FishManager.Instance != null) nextPos = FishManager.Instance.ClampPosition(nextPos);
 
-        if ((nextPos - rb.position).sqrMagnitude > 0.00000001f) rb.MovePosition(nextPos);
+        if ((nextPos - (Vector2)rb.position).sqrMagnitude > 0.00000001f) rb.MovePosition(new Vector3(nextPos.x, nextPos.y, rb.position.z));
         if (moveDirection.sqrMagnitude > 0.01f && visuals != null) visuals.SetFacingDirection(moveDirection);
     }
 

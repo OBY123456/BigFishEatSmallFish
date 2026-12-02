@@ -3,19 +3,52 @@ using Lean.Pool;
 using MqttData;
 using Newtonsoft.Json.Linq;
 using System.Collections.Generic;
+using UnityEngine.Serialization;
 
 public class FishManager : MonoBehaviour
 {
     public static FishManager Instance;
+    public const int LightningFishType = 0;
+    public const int GiantFishType = 1;
+    public const int SharkFishType = 2;
+    public const int SpecialFishTypeCount = 3;
+    public const int NpcPrefabCount = 12;
+    private const int MinNpcSchoolSize = 5;
+    private const int MaxNpcSchoolSize = 8;
+    private const int NpcSchoolPrefabSlot = 0;
+    private const int NpcSpawnAttempts = 96;
+    internal const float DefaultNpcTurnSpeed = 55f;
+    private static readonly int[] NpcLevelByPrefabSlot = { 1, 2, 2, 2, 3, 3, 4, 5, 6, 7, 8, 9 };
 
     [Header("所有鱼的1级基础游动速度，其他等级在此速度上按比例递增")]
     public float globalBaseSpeed = 5f;
-    [Header("全场所有鱼的统一大小倍率：0.5为原始大小的一半，1为原始大小")]
-    [Range(0.5f, 1f)] public float globalFishScale = 1f;
+    [Header("鱼大小：普通NPC尺寸倍率；F5鱼大小分组可实时调整")]
+    [Range(0f, 2f)] public float npcFishScale = 1f;
+    [Header("鱼大小：玩家尺寸倍率")]
+    [Range(0f, 2f)] public float playerFishScale = 1f;
+    [Header("鱼大小：闪电鱼尺寸倍率")]
+    [Range(0f, 2f)] public float lightningFishScale = 1f;
+    [Header("鱼大小：巨人鱼尺寸倍率")]
+    [Range(0f, 2f)] public float giantFishScale = 1f;
+    [Header("鱼大小：鲨鱼尺寸倍率")]
+    [Range(0f, 2f)] public float sharkFishScale = 1f;
+    [FormerlySerializedAs("globalFishScale")]
+    [SerializeField, HideInInspector] private float legacyFishScale = 1f;
+    [SerializeField, HideInInspector] private bool hasMigratedFishSizes;
+    [SerializeField, HideInInspector] private bool hasMigratedNpcDefaults;
+    [SerializeField, HideInInspector] private bool hasRestoredNpcTurnSpeed;
     [Header("每提高1级的基础移速增长比例：0.1代表每级增加10%，2级为1.1倍、3级为1.2倍")]
     [Min(0f)] public float levelSpeedIncreasePerLevel = 0.1f;
-    [Header("玩家进场后的普通NPC目标数量（无人时约一半）")]
-    public int initialNpcCount = 20;
+    [Header("有玩家时可吃的普通NPC补鱼目标，按各等级玩家人数分配")]
+    [Min(0)]
+    public int initialNpcCount = 35;
+    [Header("每位新玩家进场时额外生成的可吃普通NPC数量")]
+    [Min(0)] public int npcJoinPreyCount = 6;
+    // 兼容旧场景和外部脚本引用，新补鱼规则按可吃等级计算。
+    [HideInInspector] public float npcNearbyLevelSpread = 1.6f;
+    [HideInInspector] public float npcDiversityWeight = 0.15f;
+    [HideInInspector] public float npcMaxSpeciesShare = 0.2f;
+    [HideInInspector] public bool keepEveryNpcTypeVisible = true;
     [Header("普通特殊鱼及鲨鱼在场的基础数量上限，随平均等级增加")]
     [Min(0)] public int initialSpecialCount = 3;
     [Header("每次NPC刷新时尝试生成特殊鱼的基础概率（0.06=6%）")]
@@ -30,11 +63,10 @@ public class FishManager : MonoBehaviour
     [Min(0f)] public float giantBonusDuration = 10f;
     [Header("鲨鱼在正常游动时使用的速度倍率")]
     [Min(1f)] public float sharkSpeedMultiplier = 1.3f;
-    [Tooltip("无人时先生成 initialNpcCount 的一半；若种类更多则保证每种至少一条")]
-    [Header("无人时是否保证每种已配置NPC至少有一条")]
-    public bool keepEveryNpcTypeVisible = true;
     [Header("检查并补充普通NPC鱼的间隔秒数")]
     [Min(0.2f)] public float npcPopulationCheckInterval = 2f;
+    [Header("普通NPC出生时与其他鱼的最小鱼身间距，世界单位")]
+    [Min(0f)] public float npcSpawnSpacing = 0.8f;
     [Header("所有运行时鱼、道具、漩涡的父物体")]
     public Transform entityRoot;
     [Header("用于透视投影计算鱼活动范围的摄像机")]
@@ -60,6 +92,31 @@ public class FishManager : MonoBehaviour
     [Header("键盘空格和MQTT加速时的速度倍率")]
     public float localBoostMultiplier = 1.8f;
 
+    [Header("玩家死亡后减少的等级数，最低保留1级；F5可配置")]
+    [Min(0)] public int playerDeathLevelLoss = 5;
+    // 保留旧场景或外部脚本的字段引用，游动模式按场上普通 NPC 的数量分配。
+    [HideInInspector] public float npcHorizontalChance = 0.85f;
+    [Header("普通NPC最大转向速度，度每秒")]
+    [Min(1f)] public float npcTurnSpeed = DefaultNpcTurnSpeed;
+    [Header("NPCFish 下标0的鱼群组数，0关闭，建议2至3组")]
+    [Range(0, 3)] public int npcSchoolCount = 3;
+    [Header("每群基准条数；每群目标最少5条、最多8条")]
+    [Range(MinNpcSchoolSize, MaxNpcSchoolSize)] public int npcSchoolSize = MinNpcSchoolSize;
+    [Header("每群条数浮动；默认每群5至7条；0固定数量")]
+    [Range(0, 3)] public int npcSchoolSizeVariation = 2;
+    [Header("鱼群相邻鱼身之间的留白，世界单位")]
+    [Min(0f)] public float npcSchoolSpacing = 1.5f;
+    [Header("鱼群共同路径速度相对于本等级基础速度的倍率")]
+    [Range(0.2f, 0.8f)] public float npcSchoolSpeedMultiplier = 0.55f;
+    [Header("鲨鱼最大转向速度，度每秒，越小越容易逃脱")]
+    [Min(1f)] public float sharkTurnSpeed = 65f;
+    [Header("鲨鱼更新追逐位置的反应间隔，秒")]
+    [Min(0.02f)] public float sharkReactionInterval = 0.25f;
+    [Header("多玩家时鲨鱼追逐一个目标后切换的间隔，秒")]
+    [Min(0.5f)] public float sharkTargetSwitchInterval = 6f;
+    [Header("鲨鱼出生或切换目标后停止移动的时间，至少0.5秒")]
+    [Min(0.5f)] public float sharkTargetMoveDelay = 0.5f;
+
     private float ActiveFishPlaneZ
     {
         get { return useEntityRootZ && entityRoot != null ? entityRoot.position.z : fishPlaneZ; }
@@ -77,16 +134,18 @@ public class FishManager : MonoBehaviour
     private Vector3 lastCameraPosition;
     private Quaternion lastCameraRotation;
 
-    [Header("普通NPC鱼预制体数组，按等级顺序配置")]
-    public GameObject[] NPCFish = new GameObject[9];
-    [Header("玩家鱼预制体数组，0号为玩家初始鱼")]
-    public GameObject[] PlayerFish = new GameObject[10];
-    [Tooltip("顺序：0闪电鱼、1黄金鱼、2巨人鱼、3鲨鱼")]
-    [Header("特殊鱼预制体，0闪电1黄金2巨人3鲨鱼")]
-    public GameObject[] SpecialFish = new GameObject[4];
-    [Tooltip("数组顺序：0护盾、1猎食令、2缓速、3隐身、4漩涡。拾取漩涡后直接装备 Items[4] 的实例，不生成额外特效。")]
+    [Header("12种普通NPC预制体，等级顺序：1、2、2、2、3、3、4、5、6、7、8、9")]
+    public GameObject[] NPCFish = new GameObject[12];
+    [Header("9种玩家鱼预制体，0至8号分别对应1至9级")]
+    public GameObject[] PlayerFish = new GameObject[9];
+    [Tooltip("顺序：0闪电鱼、1巨人鱼、2鲨鱼")]
+    [Header("特殊鱼预制体，0闪电1巨人2鲨鱼")]
+    public GameObject[] SpecialFish = new GameObject[3];
+    [Tooltip("数组顺序：0护盾、1猎食令、2缓速、3隐身、4漩涡；道具模型与 ItemEffs 特效独立。")]
     [Header("五种道具Prefab：0护盾1猎食令2缓速3隐身4漩涡")]
     public GameObject[] Items = new GameObject[5];
+    [Header("道具特效：0护盾1猎食令2缓速3隐身4漩涡；漩涡事件也使用第4槽")]
+    public GameObject[] ItemEffs = new GameObject[5];
 
     [Header("首次创建及低平均等级时的道具基础数量")]
     [Min(0)] public int initialItemCount = 4;
@@ -104,14 +163,15 @@ public class FishManager : MonoBehaviour
     [Range(0.1f, 1f)] public float itemSpawnCenterRatio = 0.6f;
     [Header("两件道具之间的最小中心距离，世界单位")]
     [Min(0.05f)] public float itemMinSpacing = 0.8f;
+    [Header("道具避让玩家身体、中心出生点和待复活位置的距离，世界单位")]
+    [Min(0.1f)] public float itemPlayerSpawnSpacing = 2f;
+    [Header("道具与玩家首次入场点、待复活位置的最小距离；独立于游动中玩家的避让")]
+    [Min(0.1f)] public float itemPlayerEntrySpacing = 4f;
     [Header("道具与漩涡之间的最小中心距离，世界单位")]
     [Min(0f)] public float itemVortexSpacing = 0.8f;
     [Header("单次寻找道具空位的最大随机尝试次数")]
     [Min(1)] public int itemPlacementAttempts = 50;
 
-    [Header("漩涡风暴使用的特效预制体；建议拖入独立的 ParticleSystem Prefab")]
-    [Tooltip("没有填写时自动创建占位旋涡图片；所有漩涡产生与回收都由 LeanPool 完成。")]
-    public GameObject vortexEventPrefab;
     [Header("每次漩涡风暴事件开始时创建的漩涡数量，至少1个")]
     [Min(1)] public int initialVortexCount = 2;
     [Header("屏幕内同时存在的漩涡数量上限，至少1个")]
@@ -140,8 +200,6 @@ public class FishManager : MonoBehaviour
     [Min(0f)] public float itemVortexPullSpeed = 4f;
     [Header("漩涡消失后，鱼继续禁止吞噬的时间，单位秒")]
     [Min(0f)] public float vortexReleaseEatDelay = 2f;
-    [Header("漩涡临时占位图片的直径；使用自己的Prefab时作为参考值")]
-    [Min(0.1f)] public float vortexVisualDiameter = 1f;
     [Header("漩涡事件Prefab的额外缩放倍率；用于与道具共用Prefab时增强可见性")]
     [Min(0.1f)] public float vortexEventScaleMultiplier = 1.5f;
     [Header("兼容旧配置：事件漩涡按全屏范围生成，不再使用中心区域比例")]
@@ -163,8 +221,9 @@ public class FishManager : MonoBehaviour
 
     [Header("玩家鱼等级提升时生成的升级特效预制体")]
     public GameObject UpgradeEff;
-    [Header("极光祝福事件使用的视觉特效Prefab（可选）")]
-    public GameObject auroraEventPrefab;
+    [Header("极光祝福：拖入Hierarchy中的现有特效物体，只启停，不生成或回收")]
+    [FormerlySerializedAs("auroraEventPrefab")]
+    public GameObject auroraSceneEffect;
     [Header("疯狂海域事件可选的全屏黑暗Sprite预制体")]
     public GameObject darknessOverlayPrefab;
 
@@ -180,7 +239,7 @@ public class FishManager : MonoBehaviour
     [Min(1f)] public float madnessSpeedMultiplier = 2.2f;
     [Header("疯狂海域期间NPC刷新检查加速倍率；默认3倍，更容易看到补鱼")]
     [Min(1f)] public float madnessRefreshMultiplier = 3f;
-    [Header("疯狂海域期间额外允许存在的普通NPC数量；事件结束后恢复平时数量")]
+    [Header("疯狂海域期间额外补充的可吃普通NPC目标数量")]
     [Min(0)] public int madnessNpcExtraCount = 8;
     [Header("疯狂海域每次刷新检查最多补充多少条NPC；与刷新倍率共同生效")]
     [Min(1)] public int madnessNpcSpawnPerTick = 3;
@@ -215,9 +274,9 @@ public class FishManager : MonoBehaviour
     private FishCore localKeyboardFish;
     private bool localKeyboardRespawnPending;
 
-    private bool initialNpcSeeded;
     private bool initialItemsSeeded;
     private float nextNpcPopulationCheck;
+    private bool npcPreyRefreshPending;
     private float nextItemSpawnTime;
     private float nextVortexSpawnTime;
     private float nextEventTime;
@@ -227,18 +286,15 @@ public class FishManager : MonoBehaviour
     private int activeEventType;
     private int nextSpecialEventType = 1;
     private bool hasStartedSpecialEvent;
-    private GameObject auroraEffectInstance;
     private GameObject darknessEffectInstance;
     private SpriteRenderer darknessRenderer;
     private Texture2D generatedOverlayTexture;
     private Sprite generatedOverlaySprite;
     private GameObject generatedOverlayPrefab;
-    private GameObject fallbackVortexPrefab;
-    private Texture2D generatedVortexTexture;
-    private Sprite generatedVortexSprite;
     private readonly List<ItemVortexState> activeItemVortices = new List<ItemVortexState>();
     private readonly List<SlowFieldState> activeSlowFields = new List<SlowFieldState>();
     private readonly List<FishCore> activeNpcFish = new List<FishCore>();
+    private readonly List<Rect> npcSpawnExclusions = new List<Rect>();
     private readonly List<FishCore> activeSpecialFish = new List<FishCore>();
     private readonly List<FishCore> allActiveFish = new List<FishCore>();
     private readonly List<FishVisuals> activeFishVisuals = new List<FishVisuals>();
@@ -249,6 +305,44 @@ public class FishManager : MonoBehaviour
     private readonly List<VortexState> vortices = new List<VortexState>();
     private readonly HashSet<long> pendingRemoteRespawns = new HashSet<long>();
     private int nextVortexId = 1;
+    private int nextRespawnTicket;
+    private readonly Dictionary<long, int> respawnTickets = new Dictionary<long, int>();
+    private readonly Dictionary<long, Vector2> playerRespawnPositions = new Dictionary<long, Vector2>();
+    private bool gameplayParticipantsPresent;
+    private bool npcSchoolsDirty = true;
+    private bool npcSwimModesDirty = true;
+    private int cachedNpcSchoolSettingsHash;
+    private int nextSchoolId = 1;
+    private readonly List<NpcSchoolState> npcSchools = new List<NpcSchoolState>();
+
+    public bool HasGameplayParticipants { get { return gameplayParticipantsPresent; } }
+
+    private sealed class NpcSchoolState
+    {
+        public int id;
+        public Vector2[] directions;
+        public Vector2[] offsets;
+        public Vector2[] bodyHalfSizes;
+        public Vector2[] bodyCenters;
+        public Vector2 spacingUnit;
+        public Rect travelArea;
+        public float speedFactor;
+        public Vector2 center;
+        public readonly AIWanderMovement.WanderRoute route = new AIWanderMovement.WanderRoute();
+        public float phase;
+        public float swayAngle;
+        public FishCore[] members;
+    }
+
+    private readonly List<FishItemEffectState> activeFishItemEffects = new List<FishItemEffectState>();
+
+    private sealed class FishItemEffectState
+    {
+        public FishCore owner;
+        public int slot;
+        public GameObject visual;
+        public float expiresAt;
+    }
 
     private sealed class SlowFieldState
     {
@@ -291,6 +385,81 @@ public class FishManager : MonoBehaviour
     private void OnValidate()
     {
         NormalizeLegacyItemSlots();
+        NormalizeSpecialFishSlots();
+        NormalizeFishPrefabSlots();
+        MigrateLegacyDefaults();
+    }
+
+    private void MigrateLegacyDefaults()
+    {
+        if (!hasMigratedFishSizes)
+        {
+            float scale = Mathf.Clamp(legacyFishScale, 0f, 2f);
+            if (Mathf.Approximately(npcFishScale, 1f)) npcFishScale = scale;
+            if (Mathf.Approximately(playerFishScale, 1f)) playerFishScale = scale;
+            if (Mathf.Approximately(lightningFishScale, 1f)) lightningFishScale = scale;
+            if (Mathf.Approximately(giantFishScale, 1f)) giantFishScale = scale;
+            if (Mathf.Approximately(sharkFishScale, 1f)) sharkFishScale = scale;
+            hasMigratedFishSizes = true;
+        }
+        if (!hasMigratedNpcDefaults)
+        {
+            if (initialNpcCount == 20) initialNpcCount = 35;
+            hasMigratedNpcDefaults = true;
+        }
+        if (!hasRestoredNpcTurnSpeed)
+        {
+            npcTurnSpeed = RestoreNpcTurnSpeed(npcTurnSpeed);
+            hasRestoredNpcTurnSpeed = true;
+        }
+    }
+
+    internal static float RestoreNpcTurnSpeed(float speed)
+    {
+        return Mathf.Approximately(speed, 150f) ? DefaultNpcTurnSpeed : speed;
+    }
+
+    private void NormalizeFishPrefabSlots()
+    {
+        if (NPCFish == null) NPCFish = new GameObject[NpcPrefabCount];
+        else if (NPCFish.Length != NpcPrefabCount)
+        {
+            GameObject[] corrected = new GameObject[NpcPrefabCount];
+            System.Array.Copy(NPCFish, corrected, Mathf.Min(NPCFish.Length, corrected.Length));
+            NPCFish = corrected;
+        }
+        if (PlayerFish == null) PlayerFish = new GameObject[FishCore.MaxLevel];
+        else if (PlayerFish.Length != FishCore.MaxLevel)
+        {
+            GameObject[] corrected = new GameObject[FishCore.MaxLevel];
+            System.Array.Copy(PlayerFish, corrected, Mathf.Min(PlayerFish.Length, corrected.Length));
+            PlayerFish = corrected;
+        }
+    }
+
+    public int GetNpcLevelForSlot(int slot)
+    {
+        return NpcLevelByPrefabSlot[Mathf.Clamp(slot, 0, NpcLevelByPrefabSlot.Length - 1)];
+    }
+
+    private void NormalizeSpecialFishSlots()
+    {
+        if (SpecialFish == null) { SpecialFish = new GameObject[3]; return; }
+        if (SpecialFish.Length == SpecialFishTypeCount) return;
+
+        GameObject[] corrected = new GameObject[3];
+        if (SpecialFish.Length >= 4)
+        {
+            // 旧四槽配置迁移为三槽，保留旧0、2、3号引用，跳过已删除的旧1号。
+            corrected[LightningFishType] = SpecialFish[0];
+            corrected[GiantFishType] = SpecialFish[2];
+            corrected[SharkFishType] = SpecialFish[3];
+        }
+        else
+        {
+            for (int i = 0; i < SpecialFish.Length; i++) corrected[i] = SpecialFish[i];
+        }
+        SpecialFish = corrected;
     }
 
     private void NormalizeLegacyItemSlots()
@@ -307,8 +476,12 @@ public class FishManager : MonoBehaviour
     private void Awake()
     {
         NormalizeLegacyItemSlots();
+        NormalizeSpecialFishSlots();
+        NormalizeFishPrefabSlots();
+        MigrateLegacyDefaults();
         if (Instance != null && Instance != this) { Destroy(gameObject); return; }
         Instance = this;
+        StopAuroraVisual();
 
         if (entityRoot == null)
         {
@@ -338,14 +511,22 @@ public class FishManager : MonoBehaviour
         if (Input.GetKeyDown(localPlayerSpawnKey))
             SpawnLocalKeyboardFish();
 
+        UpdateParticipationState();
         TickSpecialEvents();
+        TickFishItemEffects();
 
-        if (Time.time >= nextNpcPopulationCheck)
+        bool npcCheckDue = Time.time >= nextNpcPopulationCheck;
+        if (npcCheckDue || npcPreyRefreshPending)
         {
-            float refreshMultiplier = activeEventType == 1 ? Mathf.Max(1f, madnessRefreshMultiplier) : 1f;
-            nextNpcPopulationCheck = Time.time + Mathf.Max(0.2f, npcPopulationCheckInterval / refreshMultiplier);
-            RefreshNpcPopulation(false);
-            RefreshSpecialFishPopulation();
+            bool fillAll = npcPreyRefreshPending;
+            npcPreyRefreshPending = false;
+            RefreshNpcPopulation(fillAll);
+            if (npcCheckDue)
+            {
+                float refreshMultiplier = activeEventType == 1 ? Mathf.Max(1f, madnessRefreshMultiplier) : 1f;
+                nextNpcPopulationCheck = Time.time + Mathf.Max(0.2f, npcPopulationCheckInterval / refreshMultiplier);
+                RefreshSpecialFishPopulation();
+            }
         }
 
         if (Time.time >= nextItemSpawnTime)
@@ -363,6 +544,8 @@ public class FishManager : MonoBehaviour
 
     private void FixedUpdate()
     {
+        if (npcSwimModesDirty) BalanceNpcSwimModes();
+        TickNpcSchools();
         TickVortexEvents();
         TickItemVortices();
         TickSlowFields();
@@ -389,15 +572,7 @@ public class FishManager : MonoBehaviour
         pendingEquippedVortexDespawn.Clear();
 
         if (mainCamera == null) return;
-        if (lastCameraWidth != mainCamera.pixelWidth || lastCameraHeight != mainCamera.pixelHeight ||
-            !Mathf.Approximately(lastCameraAspect, mainCamera.aspect) ||
-            !Mathf.Approximately(lastCameraFov, mainCamera.fieldOfView) ||
-            !Mathf.Approximately(lastCameraSize, mainCamera.orthographicSize) ||
-            !Mathf.Approximately(lastFishPlaneZ, ActiveFishPlaneZ) ||
-            !Mathf.Approximately(lastBottomBoundaryOffset, bottomBoundaryOffset) ||
-            !Mathf.Approximately(lastTopBoundaryOffset, topBoundaryOffset) ||
-            !Mathf.Approximately(lastScreenEdgePadding, screenEdgePadding) ||
-            lastCameraPosition != mainCamera.transform.position || lastCameraRotation != mainCamera.transform.rotation)
+        if (lastCameraWidth != mainCamera.pixelWidth || lastCameraHeight != mainCamera.pixelHeight || !Mathf.Approximately(lastCameraAspect, mainCamera.aspect) || !Mathf.Approximately(lastCameraFov, mainCamera.fieldOfView) || !Mathf.Approximately(lastCameraSize, mainCamera.orthographicSize) || !Mathf.Approximately(lastFishPlaneZ, ActiveFishPlaneZ) || !Mathf.Approximately(lastBottomBoundaryOffset, bottomBoundaryOffset) || !Mathf.Approximately(lastTopBoundaryOffset, topBoundaryOffset) || !Mathf.Approximately(lastScreenEdgePadding, screenEdgePadding) || lastCameraPosition != mainCamera.transform.position || lastCameraRotation != mainCamera.transform.rotation)
             CalculateScreenBounds();
     }
 
@@ -407,10 +582,7 @@ public class FishManager : MonoBehaviour
 
         Plane fishPlane = new Plane(Vector3.forward, new Vector3(0f, 0f, ActiveFishPlaneZ));
         Vector3 bottomLeft, bottomRight, topLeft, topRight;
-        if (!TryGetWorldPoint(0f, 0f, fishPlane, out bottomLeft) ||
-            !TryGetWorldPoint(1f, 0f, fishPlane, out bottomRight) ||
-            !TryGetWorldPoint(0f, 1f, fishPlane, out topLeft) ||
-            !TryGetWorldPoint(1f, 1f, fishPlane, out topRight))
+        if (!TryGetWorldPoint(0f, 0f, fishPlane, out bottomLeft) || !TryGetWorldPoint(1f, 0f, fishPlane, out bottomRight) || !TryGetWorldPoint(0f, 1f, fishPlane, out topLeft) || !TryGetWorldPoint(1f, 1f, fishPlane, out topRight))
         {
             Debug.LogWarning("相机没有朝向鱼所在的 Z 平面，请检查 Camera 和 fishPlaneZ！");
             return;
@@ -471,41 +643,32 @@ public class FishManager : MonoBehaviour
     {
         if (!Application.isPlaying) return;
         Gizmos.color = Color.green;
-        Gizmos.DrawWireCube(new Vector3((minBounds.x + maxBounds.x) * 0.5f, (minBounds.y + maxBounds.y) * 0.5f, ActiveFishPlaneZ),
-            new Vector3(maxBounds.x - minBounds.x, maxBounds.y - minBounds.y, 0f));
+        Gizmos.DrawWireCube(new Vector3((minBounds.x + maxBounds.x) * 0.5f, (minBounds.y + maxBounds.y) * 0.5f, ActiveFishPlaneZ), new Vector3(maxBounds.x - minBounds.x, maxBounds.y - minBounds.y, 0f));
 
         Gizmos.color = Color.cyan;
         for (int i = 0; i < vortices.Count; i++)
         {
             if (vortices[i].visual == null) continue;
             Vector2 center = vortices[i].position;
-            Gizmos.DrawWireSphere(new Vector3(center.x, center.y, ActiveFishPlaneZ),
-                Mathf.Max(0.1f, vortexAttractionRadius));
+            Gizmos.DrawWireSphere(new Vector3(center.x, center.y, ActiveFishPlaneZ), Mathf.Max(0.1f, vortexAttractionRadius));
         }
     }
 
     private void SpawnInitialEntities()
     {
-        if (!initialNpcSeeded)
-        {
-            initialNpcSeeded = true;
-            SpawnIdleNpcFish();
-        }
-
-        if (!initialItemsSeeded)
+        if (HasGameplayParticipants && !initialItemsSeeded)
         {
             initialItemsSeeded = true;
             RefreshItemPopulation(true);
         }
 
         // 场景漩涡只由随机的“漩涡风暴”事件生成；特殊鱼不再开场保底生成。
-        if (!HasActivePlayers()) return;
         RefreshNpcPopulation(true);
     }
 
     private int GetDefaultSpecialFishLevel()
     {
-        // 特殊鱼闪电、黄金、巨人均按策划随机3～6级。
+        // 闪电鱼和巨人鱼均按策划随机3～6级。
         return Random.Range(3, 7);
     }
 
@@ -523,12 +686,10 @@ public class FishManager : MonoBehaviour
     public int GetActivePlayerCount()
     {
         int count = 0;
-        GameObject[] players = GameObject.FindGameObjectsWithTag("Player");
-        for (int i = 0; i < players.Length; i++)
+        for (int i = 0; i < allActiveFish.Count; i++)
         {
-            if (players[i] == null || !players[i].activeInHierarchy) continue;
-            FishCore fish = players[i].GetComponent<FishCore>();
-            if (fish != null && fish.isPlayer && !fish.isDead) count++;
+            FishCore fish = allActiveFish[i];
+            if (fish != null && fish.isPlayer && !fish.isDead && fish.gameObject.activeInHierarchy) count++;
         }
         return count;
     }
@@ -537,13 +698,11 @@ public class FishManager : MonoBehaviour
     {
         float levels = 0f;
         int count = 0;
-        GameObject[] players = GameObject.FindGameObjectsWithTag("Player");
-        for (int i = 0; i < players.Length; i++)
+        for (int i = 0; i < allActiveFish.Count; i++)
         {
-            if (players[i] == null || !players[i].activeInHierarchy) continue;
-            FishCore fish = players[i].GetComponent<FishCore>();
-            if (fish == null || !fish.isPlayer || fish.isDead) continue;
-            levels += Mathf.Clamp(fish.level, 1, 10);
+            FishCore fish = allActiveFish[i];
+            if (fish == null || !fish.isPlayer || fish.isDead || !fish.gameObject.activeInHierarchy) continue;
+            levels += Mathf.Clamp(fish.level, 1, FishCore.MaxLevel);
             count++;
         }
         return count > 0 ? levels / count : 1f;
@@ -562,16 +721,14 @@ public class FishManager : MonoBehaviour
     private int GetDynamicMaxSpecialCount()
     {
         int baseCount = Mathf.Max(0, initialSpecialCount);
-        int extra = Mathf.FloorToInt(Mathf.Max(0f, GetAveragePlayerLevel() - 1f) *
-            Mathf.Max(0f, specialExtraPerAverageLevel));
+        int extra = Mathf.FloorToInt(Mathf.Max(0f, GetAveragePlayerLevel() - 1f) * Mathf.Max(0f, specialExtraPerAverageLevel));
         return baseCount + extra;
     }
 
     private int GetDynamicMaxItemCount()
     {
         int baseCount = Mathf.Max(0, initialItemCount);
-        int extra = Mathf.FloorToInt(Mathf.Max(0f, GetAveragePlayerLevel() - 1f) *
-            Mathf.Max(0f, itemExtraPerAverageLevel));
+        int extra = Mathf.FloorToInt(Mathf.Max(0f, GetAveragePlayerLevel() - 1f) * Mathf.Max(0f, itemExtraPerAverageLevel));
         return Mathf.Min(Mathf.Max(0, maxItemCount), baseCount + extra);
     }
 
@@ -582,6 +739,7 @@ public class FishManager : MonoBehaviour
 
     private void RefreshSpecialFishPopulation()
     {
+        if (!HasGameplayParticipants) return;
         int alive = CountActiveSpecialFish();
         int limit = GetDynamicMaxSpecialCount();
 
@@ -589,7 +747,7 @@ public class FishManager : MonoBehaviour
         for (int i = activeSpecialFish.Count - 1; i >= 0 && alive > limit; i--)
         {
             FishCore fish = activeSpecialFish[i];
-            if (fish == null || fish.specialFishType == 3) continue;
+            if (fish == null || fish.specialFishType == SharkFishType) continue;
             activeSpecialFish.RemoveAt(i);
             if (fish.gameObject.activeInHierarchy) LeanPool.Despawn(fish.gameObject);
             alive--;
@@ -601,23 +759,23 @@ public class FishManager : MonoBehaviour
         List<int> available = new List<int>();
         if (SpecialFish == null) return;
         int numPlayers = GetActivePlayerCount();
-        for (int i = 0; i < SpecialFish.Length && i < 4; i++)
+        for (int i = 0; i < SpecialFish.Length && i < SpecialFishTypeCount; i++)
         {
             if (SpecialFish[i] == null) continue;
-            if (i == 3 && (numPlayers == 0 || (sharkFish != null && sharkFish.gameObject.activeInHierarchy))) continue;
+            if (i == SharkFishType && (numPlayers == 0 || (sharkFish != null && sharkFish.gameObject.activeInHierarchy))) continue;
             available.Add(i);
         }
 
         if (available.Count == 0) return;
 
         int specialType = available[Random.Range(0, available.Count)];
-        int level = specialType == 3 ? 9 : GetDefaultSpecialFishLevel();
+        int level = specialType == SharkFishType ? FishCore.MaxLevel : GetDefaultSpecialFishLevel();
         SpawnFish(SpecialFish[specialType], GetRandomPosition(), level, false);
     }
 
     private void AssignFishSortingOrder(FishVisuals fishVisuals)
     {
-        if (fishVisuals == null || fishVisuals.spriteRenderer == null) return;
+        if (fishVisuals == null || fishVisuals.bodyRenderer == null) return;
 
         // 同一个LeanPool实例每次重新生成，也要获得最新的排序序号。
         activeFishVisuals.Remove(fishVisuals);
@@ -642,7 +800,7 @@ public class FishManager : MonoBehaviour
         {
             if (nextFishSortingOrder > 32766)
             {
-                Debug.LogError("场上鱼数量超过排序支持上限，无法保证全部SpriteRenderer使用唯一Order in Layer。");
+                Debug.LogError("场上鱼数量超过透明渲染排序序号支持上限。");
                 nextFishSortingOrder = 32767;
                 break;
             }
@@ -651,64 +809,439 @@ public class FishManager : MonoBehaviour
         }
     }
 
-    private void SpawnIdleNpcFish()
+    private bool CanCreateNpcSchool()
     {
-        if (NPCFish == null || NPCFish.Length == 0 || initialNpcCount <= 0) return;
+        if (npcSchoolCount <= 0 || !IsNpcSlotAvailable(NpcSchoolPrefabSlot)) return false;
+        GameObject prefab = NPCFish[NpcSchoolPrefabSlot];
+        return prefab.GetComponent<AIWanderMovement>() != null;
+    }
 
-        List<int> available = new List<int>();
-        List<GameObject> uniquePrefabs = new List<GameObject>();
-        for (int i = 0; i < NPCFish.Length; i++)
+    private int GetNpcSchoolSettingsHash()
+    {
+        unchecked
         {
-            if (NPCFish[i] == null || uniquePrefabs.Contains(NPCFish[i])) continue;
-            available.Add(i);
-            uniquePrefabs.Add(NPCFish[i]);
-        }
-
-        int targetCount = initialNpcCount / 2;
-        if (keepEveryNpcTypeVisible) targetCount = Mathf.Max(targetCount, available.Count);
-        if (targetCount <= 0 || available.Count == 0) return;
-
-        // 打乱先后顺序，优先确保每个非空 NPC 预制体都至少创建一次。
-        for (int i = available.Count - 1; i > 0; i--)
-        {
-            int j = Random.Range(0, i + 1);
-            int temp = available[i];
-            available[i] = available[j];
-            available[j] = temp;
-        }
-
-        int guaranteed = keepEveryNpcTypeVisible ? Mathf.Min(targetCount, available.Count) : 0;
-        for (int i = 0; i < guaranteed; i++)
-        {
-            int prefabIndex = available[i];
-            SpawnFish(NPCFish[prefabIndex], GetRandomPosition(), Mathf.Clamp(prefabIndex + 1, 1, 7), false);
-        }
-
-        for (int i = guaranteed; i < targetCount; i++)
-        {
-            int prefabIndex = available[Random.Range(0, available.Count)];
-            SpawnFish(NPCFish[prefabIndex], GetRandomPosition(), Mathf.Clamp(prefabIndex + 1, 1, 7), false);
+            int hash = 17;
+            hash = hash * 31 + npcSchoolCount;
+            hash = hash * 31 + npcSchoolSize;
+            hash = hash * 31 + npcSchoolSizeVariation;
+            if (NPCFish != null)
+                for (int i = 0; i < NPCFish.Length; i++) hash = hash * 31 + (NPCFish[i] != null ? NPCFish[i].GetInstanceID() : 0);
+            return hash;
         }
     }
 
-    private int GetDesiredNpcCount()
+    private static Vector2[] CreateSchoolDirections(int size)
     {
-        if (initialNpcCount <= 0) return 0;
-        int target = initialNpcCount;
-        if (!HasActivePlayers())
+        // 从中央鱼向外排位。两侧有前后错位，各群会随机镜像并轻微倾斜。
+        Vector2[] pattern = { Vector2.zero, new Vector2(1f, 0.14f), new Vector2(-0.91f, -0.32f), new Vector2(0.36f, 1f), new Vector2(0.44f, -1f), new Vector2(-0.66f, 0.87f), new Vector2(-0.57f, -1f), new Vector2(0.92f, 0.78f) };
+        Vector2[] directions = new Vector2[size];
+        float mirrorX = Random.value < 0.5f ? -1f : 1f;
+        float mirrorY = Random.value < 0.5f ? -1f : 1f;
+        float shear = Random.Range(-0.12f, 0.12f);
+        for (int i = 1; i < size; i++)
         {
-            target = initialNpcCount / 2;
-            if (keepEveryNpcTypeVisible && NPCFish != null)
+            Vector2 point = pattern[i];
+            directions[i] = new Vector2(point.x * mirrorX + Random.Range(-0.04f, 0.04f), point.y * mirrorY + point.x * shear + Random.Range(-0.04f, 0.04f));
+        }
+        return directions;
+    }
+
+    private static Vector2 GetFishBodyHalfSize(FishCore fish, out Vector2 center)
+    {
+        FishVisuals visuals = fish.GetComponent<FishVisuals>();
+        Bounds bounds;
+        if (visuals == null || !visuals.TryGetBodyBounds(out bounds))
+        {
+            Collider body = fish.GetComponent<Collider>();
+            if (body == null || !body.enabled)
             {
-                List<GameObject> uniquePrefabs = new List<GameObject>();
-                for (int i = 0; i < NPCFish.Length; i++)
-                    if (NPCFish[i] != null && !uniquePrefabs.Contains(NPCFish[i])) uniquePrefabs.Add(NPCFish[i]);
-                target = Mathf.Max(target, uniquePrefabs.Count);
+                Vector3 scale = fish.transform.lossyScale;
+                center = Vector2.zero;
+                return new Vector2(Mathf.Abs(scale.x) * 0.3f, Mathf.Abs(scale.y) * 0.18f);
+            }
+            bounds = body.bounds;
+        }
+
+        center = (Vector2)(bounds.center - fish.transform.position);
+        return bounds.extents;
+    }
+
+    private void UpdateSchoolLayout(NpcSchoolState school)
+    {
+        Vector2 averageHalfSize = Vector2.zero;
+        int liveCount = 0;
+        for (int i = 0; i < school.members.Length; i++)
+        {
+            FishCore fish = school.members[i];
+            if (fish == null || fish.isDead || !fish.gameObject.activeInHierarchy) continue;
+            school.bodyHalfSizes[i] = GetFishBodyHalfSize(fish, out school.bodyCenters[i]);
+            averageHalfSize += school.bodyHalfSizes[i];
+            liveCount++;
+        }
+        if (liveCount > 0) averageHalfSize /= liveCount;
+        for (int i = 0; i < school.members.Length; i++)
+        {
+            FishCore fish = school.members[i];
+            if (fish != null && !fish.isDead && fish.gameObject.activeInHierarchy) continue;
+            school.bodyHalfSizes[i] = averageHalfSize;
+            school.bodyCenters[i] = Vector2.zero;
+        }
+
+        float gap = Mathf.Max(0f, npcSchoolSpacing);
+        school.spacingUnit = Vector2.Max(averageHalfSize * 2f + Vector2.one * gap, Vector2.one * 0.001f);
+        Vector2 arenaSize = maxBounds - minBounds;
+        Rect extent = PackSchool(school, gap);
+        if (!SchoolFits(extent, arenaSize))
+        {
+            extent = PackSchool(school, 0f);
+            if (SchoolFits(extent, arenaSize))
+            {
+                // 场地紧张时先减留白，保留鱼身间不重叠的槽位。
+                float low = 0f;
+                float high = gap;
+                for (int i = 0; i < 7; i++)
+                {
+                    float trial = (low + high) * 0.5f;
+                    if (SchoolFits(PackSchool(school, trial), arenaSize)) low = trial;
+                    else high = trial;
+                }
+                extent = PackSchool(school, low);
+            }
+            else
+            {
+                // 连零留白的队形都放不下时，只缩中心间距，再用边界限制游动。
+                float positionScale = GetSchoolFittingScale(school, arenaSize);
+                extent = GetSchoolExtent(school, positionScale);
+                for (int i = 0; i < school.offsets.Length; i++) school.offsets[i] *= positionScale;
             }
         }
-        if (activeEventType == 1 && Time.time < activeEventEndTime)
-            target += Mathf.Max(0, madnessNpcExtraCount);
-        return target;
+
+        Vector2 midpoint = extent.center;
+        for (int i = 0; i < school.offsets.Length; i++) school.offsets[i] -= midpoint + school.bodyCenters[i];
+        Vector2 half = extent.size * 0.5f;
+        Vector2 lower = minBounds + half;
+        Vector2 upper = maxBounds - half;
+        Vector2 middle = (lower + upper) * 0.5f;
+        lower = Vector2.Min(lower, middle);
+        upper = Vector2.Max(upper, middle);
+        school.travelArea = Rect.MinMaxRect(lower.x, lower.y, upper.x, upper.y);
+    }
+
+    private static Rect PackSchool(NpcSchoolState school, float gap)
+    {
+        school.offsets[0] = Vector2.zero;
+        for (int i = 1; i < school.offsets.Length; i++)
+        {
+            Vector2 hint = school.directions[i];
+            float wave = school.swayAngle + school.phase - hint.x * 1.6f;
+            hint.y += Mathf.Sin(wave) * 0.055f;
+            Vector2 ray = Vector2.Scale(hint, school.spacingUnit).normalized;
+            float distance = 0f;
+            for (int j = 0; j < i; j++)
+            {
+                Vector2 half = school.bodyHalfSizes[i] + school.bodyHalfSizes[j];
+                distance = Mathf.Max(distance, GetSchoolClearanceExit(ray, school.offsets[j], half, gap));
+            }
+            school.offsets[i] = ray * distance;
+        }
+        return GetSchoolExtent(school, 1f);
+    }
+
+    private static float GetSchoolClearanceExit(Vector2 ray, Vector2 center, Vector2 half, float gap)
+    {
+        // 鱼身包围盒加留白是圆角矩形，有效区域由两个矩形和四个圆角组成。
+        float exit = GetSchoolRectangleExit(ray, center, new Vector2(half.x + gap, half.y));
+        if (gap <= 0f) return exit;
+        exit = Mathf.Max(exit, GetSchoolRectangleExit(ray, center, new Vector2(half.x, half.y + gap)));
+        exit = Mathf.Max(exit, GetSchoolCornerExit(ray, center + half, gap));
+        exit = Mathf.Max(exit, GetSchoolCornerExit(ray, center - half, gap));
+        exit = Mathf.Max(exit, GetSchoolCornerExit(ray, center + new Vector2(half.x, -half.y), gap));
+        return Mathf.Max(exit, GetSchoolCornerExit(ray, center + new Vector2(-half.x, half.y), gap));
+    }
+
+    private static float GetSchoolRectangleExit(Vector2 ray, Vector2 center, Vector2 half)
+    {
+        float enter = 0f;
+        float exit = float.PositiveInfinity;
+        if (!ClipSchoolRay(ray.x, center.x, half.x, ref enter, ref exit)) return 0f;
+        return ClipSchoolRay(ray.y, center.y, half.y, ref enter, ref exit) ? exit : 0f;
+    }
+
+    private static bool ClipSchoolRay(float direction, float center, float half, ref float enter, ref float exit)
+    {
+        if (Mathf.Abs(direction) <= 0.000001f) return Mathf.Abs(center) <= half;
+        float near = (center - half) / direction;
+        float far = (center + half) / direction;
+        enter = Mathf.Max(enter, Mathf.Min(near, far));
+        exit = Mathf.Min(exit, Mathf.Max(near, far));
+        return exit >= enter;
+    }
+
+    private static float GetSchoolCornerExit(Vector2 ray, Vector2 corner, float gap)
+    {
+        float projection = Vector2.Dot(ray, corner);
+        float perpendicular = ray.x * corner.y - ray.y * corner.x;
+        float discriminant = gap * gap - perpendicular * perpendicular;
+        return discriminant >= 0f ? Mathf.Max(0f, projection + Mathf.Sqrt(discriminant)) : 0f;
+    }
+
+    private static Rect GetSchoolExtent(NpcSchoolState school, float scale)
+    {
+        Vector2 lower = school.offsets[0] * scale;
+        Vector2 upper = lower;
+        for (int i = 0; i < school.offsets.Length; i++)
+        {
+            Vector2 center = school.offsets[i] * scale;
+            Vector2 root = center - school.bodyCenters[i];
+            lower = Vector2.Min(lower, Vector2.Min(center - school.bodyHalfSizes[i], root));
+            upper = Vector2.Max(upper, Vector2.Max(center + school.bodyHalfSizes[i], root));
+        }
+        return Rect.MinMaxRect(lower.x, lower.y, upper.x, upper.y);
+    }
+
+    private static bool SchoolFits(Rect extent, Vector2 arenaSize)
+    {
+        return extent.width <= arenaSize.x && extent.height <= arenaSize.y;
+    }
+
+    private static float GetSchoolFittingScale(NpcSchoolState school, Vector2 arenaSize)
+    {
+        float low = 0f;
+        float high = 1f;
+        for (int pass = 0; pass < 7; pass++)
+        {
+            float scale = (low + high) * 0.5f;
+            if (SchoolFits(GetSchoolExtent(school, scale), arenaSize)) low = scale;
+            else high = scale;
+        }
+        return low;
+    }
+
+    private void EnsureNpcSchools()
+    {
+        int settingsHash = GetNpcSchoolSettingsHash();
+        npcSchoolsDirty = npcSchoolsDirty || cachedNpcSchoolSettingsHash != settingsHash;
+        if (npcSchoolsDirty)
+        {
+            for (int i = 0; i < activeNpcFish.Count; i++)
+            {
+                AIWanderMovement wander = activeNpcFish[i] != null ? activeNpcFish[i].GetComponent<AIWanderMovement>() : null;
+                if (wander != null) wander.ClearSchool();
+            }
+            npcSchools.Clear();
+            npcSchoolsDirty = false;
+        }
+        cachedNpcSchoolSettingsHash = settingsHash;
+        if (!CanCreateNpcSchool()) return;
+        int schoolLevel = GetNpcLevelForSlot(NpcSchoolPrefabSlot);
+        int groups = Mathf.Clamp(npcSchoolCount, 0, 3);
+        int variation = Mathf.Clamp(npcSchoolSizeVariation, 0, 3);
+        int baseSize = Mathf.Clamp(npcSchoolSize, MinNpcSchoolSize, MaxNpcSchoolSize);
+        int minimumSize = Mathf.Max(MinNpcSchoolSize, baseSize - variation);
+        int maximumSize = Mathf.Min(MaxNpcSchoolSize, baseSize + variation);
+        List<int> sizes = new List<int>();
+        for (int size = minimumSize; size <= maximumSize; size++) sizes.Add(size);
+        // 先清掉陈旧引用，再取用对象池，避免同一个实例同时占两个鱼群槽位。
+        for (int group = 0; group < groups; group++)
+        {
+            if (group < npcSchools.Count && PruneSchoolMembers(npcSchools[group]) > 0) continue;
+            int sizeChoice = Random.Range(0, sizes.Count);
+            int size = sizes[sizeChoice];
+            if (sizes.Count > 1) sizes.RemoveAt(sizeChoice);
+            NpcSchoolState school = new NpcSchoolState();
+            school.id = nextSchoolId++;
+            if (nextSchoolId == int.MaxValue) nextSchoolId = 1;
+            school.members = new FishCore[size];
+            school.directions = CreateSchoolDirections(size);
+            school.offsets = new Vector2[size];
+            school.bodyHalfSizes = new Vector2[size];
+            school.bodyCenters = new Vector2[size];
+            school.phase = Random.Range(0f, Mathf.PI * 2f);
+            school.speedFactor = Random.Range(0.85f, 1.1f);
+            UpdateSchoolLayout(school);
+            Rect area = school.travelArea;
+            float spawnFraction = (group + Random.Range(0.2f, 0.8f)) / groups;
+            school.center = new Vector2(Random.Range(area.xMin, area.xMax), Mathf.Lerp(area.yMin, area.yMax, spawnFraction));
+            school.route.Reset(Vector2.zero, group % 2 == 0);
+            if (group < npcSchools.Count) npcSchools[group] = school;
+            else npcSchools.Add(school);
+        }
+        for (int group = 0; group < npcSchools.Count; group++)
+        {
+            NpcSchoolState school = npcSchools[group];
+            for (int i = 0; i < school.members.Length; i++)
+            {
+                if (school.members[i] != null) continue;
+                Vector2 position = ClampPosition(school.center + school.offsets[i]);
+                school.members[i] = SpawnFish(NPCFish[NpcSchoolPrefabSlot], position, schoolLevel, false);
+                FishCore fish = school.members[i];
+                if (fish == null) continue;
+                AIWanderMovement wander = fish.GetComponent<AIWanderMovement>();
+                if (wander != null) wander.ConfigureSchool(school.id, i);
+
+                // 用新成员的实际尺寸更新槽位，成员从自己的出生点游向编队。
+                UpdateSchoolLayout(school);
+                school.center = AIWanderMovement.WanderRoute.ClampToArea(school.center, school.travelArea);
+            }
+        }
+    }
+
+    private int PruneSchoolMembers(NpcSchoolState school)
+    {
+        int livingCount = 0;
+        for (int i = 0; i < school.members.Length; i++)
+        {
+            FishCore fish = school.members[i];
+            AIWanderMovement wander = fish != null ? fish.GetComponent<AIWanderMovement>() : null;
+            if (fish != null && !fish.isDead && fish.gameObject.activeInHierarchy && fish.npcPrefabSlot == NpcSchoolPrefabSlot && wander != null && wander.SchoolId == school.id) livingCount++;
+            else school.members[i] = null;
+        }
+        return livingCount;
+    }
+
+    private void BalanceNpcSwimModes()
+    {
+        npcSwimModesDirty = false;
+        List<AIWanderMovement> soloFish = new List<AIWanderMovement>();
+        int soloPatrol = 0;
+        for (int i = 0; i < activeNpcFish.Count; i++)
+        {
+            FishCore fish = activeNpcFish[i];
+            if (fish == null || fish.isDead || !fish.gameObject.activeInHierarchy) continue;
+            AIWanderMovement wander = fish.GetComponent<AIWanderMovement>();
+            if (wander == null || wander.SchoolId >= 0) continue;
+            soloFish.Add(wander);
+            if (wander.IsPatrol) soloPatrol++;
+        }
+
+        int[] schoolSizes = new int[npcSchools.Count];
+        int total = soloFish.Count;
+        int currentMask = 0;
+        for (int i = 0; i < npcSchools.Count; i++)
+        {
+            NpcSchoolState school = npcSchools[i];
+            schoolSizes[i] = PruneSchoolMembers(school);
+            total += schoolSizes[i];
+            if (school.route.IsPatrol) currentMask |= 1 << i;
+        }
+
+        // 鱼群整组使用同一模式，由散游鱼补齐人数。数量相差相同时，优先保留现有路线。
+        int bestDifference = int.MaxValue;
+        int fewestChanges = int.MaxValue;
+        int bestMask = currentMask;
+        int bestSoloTarget = soloPatrol;
+        for (int mask = 0; mask < (1 << schoolSizes.Length); mask++)
+        {
+            int schoolPatrol = 0;
+            int changes = 0;
+            for (int i = 0; i < schoolSizes.Length; i++)
+            {
+                int bit = 1 << i;
+                if ((mask & bit) != 0) schoolPatrol += schoolSizes[i];
+                if (((mask ^ currentMask) & bit) != 0) changes += schoolSizes[i];
+            }
+            int minSoloPatrol = Mathf.Clamp(total / 2 - schoolPatrol, 0, soloFish.Count);
+            int maxSoloPatrol = Mathf.Clamp((total + 1) / 2 - schoolPatrol, 0, soloFish.Count);
+            int soloTarget = Mathf.Clamp(soloPatrol, minSoloPatrol, maxSoloPatrol);
+            int patrol = schoolPatrol + soloTarget;
+            int difference = Mathf.Abs(total - patrol * 2);
+            changes += Mathf.Abs(soloTarget - soloPatrol);
+            if (difference > bestDifference || (difference == bestDifference && changes >= fewestChanges)) continue;
+            bestDifference = difference;
+            fewestChanges = changes;
+            bestMask = mask;
+            bestSoloTarget = soloTarget;
+        }
+
+        for (int i = 0; i < npcSchools.Count; i++) npcSchools[i].route.SetPatrol((bestMask & (1 << i)) != 0);
+        for (int i = soloFish.Count - 1; i >= 0 && soloPatrol != bestSoloTarget; i--)
+        {
+            bool needsPatrol = soloPatrol < bestSoloTarget;
+            if (soloFish[i].IsPatrol == needsPatrol) continue;
+            soloFish[i].SetPatrol(needsPatrol);
+            soloPatrol += needsPatrol ? 1 : -1;
+        }
+    }
+
+    private void TickNpcSchools()
+    {
+        for (int i = 0; i < npcSchools.Count; i++)
+        {
+            NpcSchoolState school = npcSchools[i];
+            int level = GetNpcLevelForSlot(NpcSchoolPrefabSlot);
+            float speed = Mathf.Max(0f, globalBaseSpeed) * (1f + (level - 1) * Mathf.Max(0f, levelSpeedIncreasePerLevel)) * Mathf.Clamp(npcSchoolSpeedMultiplier, 0.2f, 0.8f) * school.speedFactor * NonPlayerEventSpeedMultiplier;
+            if (speed > 0f) school.swayAngle = Mathf.Repeat(school.swayAngle + Time.fixedDeltaTime * 1.15f, Mathf.PI * 2f);
+            UpdateSchoolLayout(school);
+            school.center = school.route.Step(school.center, school.travelArea, speed, npcTurnSpeed, Time.fixedDeltaTime);
+        }
+    }
+
+    public bool TryGetSchoolTarget(int schoolId, int slot, out Vector2 target, out Vector2 heading)
+    {
+        target = Vector2.zero;
+        heading = Vector2.zero;
+        for (int i = 0; i < npcSchools.Count; i++)
+        {
+            NpcSchoolState school = npcSchools[i];
+            if (school.id != schoolId) continue;
+            if (slot < 0 || slot >= school.offsets.Length) return false;
+            target = ClampPosition(school.center + school.offsets[slot]);
+            heading = school.route.Heading;
+            return true;
+        }
+        return false;
+    }
+
+    private int GetEdibleNpcTargetCount()
+    {
+        int eventExtra = activeEventType == 1 && Time.time < activeEventEndTime ? Mathf.Max(0, madnessNpcExtraCount) : 0;
+        return (int)System.Math.Min(int.MaxValue, (long)Mathf.Max(0, initialNpcCount) + eventExtra);
+    }
+
+    private bool IsNpcSlotAvailable(int slot)
+    {
+        if (NPCFish == null || slot < 0 || slot >= NPCFish.Length) return false;
+        GameObject prefab = NPCFish[slot];
+        if (prefab == null || prefab.GetComponent<FishCore>() == null) return false;
+        if (SpecialFish != null && System.Array.IndexOf(SpecialFish, prefab) >= 0) return false;
+        for (int i = 0; i < slot; i++) if (NPCFish[i] == prefab) return false;
+        return true;
+    }
+
+    private bool[] GetAvailableNpcSlots()
+    {
+        bool[] available = new bool[NPCFish != null ? NPCFish.Length : 0];
+        for (int slot = 0; slot < available.Length; slot++) available[slot] = IsNpcSlotAvailable(slot);
+        return available;
+    }
+
+    private FishCore TrySpawnNpcInLevelRange(int minLevel, int maxLevel, bool[] available)
+    {
+        if (available.Length == 0) return null;
+        int firstSlot = Random.Range(0, available.Length);
+        for (int level = maxLevel; level >= minLevel; level--)
+        {
+            for (int index = 0; index < available.Length; index++)
+            {
+                int slot = (firstSlot + index) % available.Length;
+                if (!available[slot] || GetNpcLevelForSlot(slot) != level) continue;
+                FishCore fish = SpawnFish(NPCFish[slot], GetRandomPosition(), level, false);
+                if (fish != null) return fish;
+                // 本轮跳过找不到空位的模型，等下次补鱼再试。
+                available[slot] = false;
+            }
+        }
+        return null;
+    }
+
+    private void SpawnNpcPreyForEnteringPlayer(FishCore player)
+    {
+        if (player == null || npcJoinPreyCount <= 0) return;
+        bool[] available = GetAvailableNpcSlots();
+        for (int i = 0; i < npcJoinPreyCount; i++)
+        {
+            if (TrySpawnNpcInLevelRange(1, player.level, available) == null) break;
+        }
     }
 
     private void RefreshNpcPopulation(bool fillAll)
@@ -716,77 +1249,71 @@ public class FishManager : MonoBehaviour
         for (int i = activeNpcFish.Count - 1; i >= 0; i--)
         {
             FishCore fish = activeNpcFish[i];
-            if (fish == null || !fish.gameObject.activeInHierarchy || fish.isDead || fish.isPlayer || fish.specialFishType >= 0)
-                activeNpcFish.RemoveAt(i);
+            if (fish != null && fish.gameObject.activeInHierarchy && !fish.isDead && !fish.isPlayer && fish.specialFishType < 0) continue;
+            activeNpcFish.RemoveAt(i);
+            npcSwimModesDirty = true;
         }
 
-        int targetCount = GetDesiredNpcCount();
+        EnsureNpcSchools();
+        npcSwimModesDirty = true;
 
-        // 玩家全部离场后，普通 NPC 缩减回无人状态的数量，不播放被吃特效。
-        while (activeNpcFish.Count > targetCount)
+        int[] fishByLevel = new int[FishCore.MaxLevel + 1];
+        for (int i = 0; i < activeNpcFish.Count; i++) fishByLevel[Mathf.Clamp(activeNpcFish[i].level, 1, FishCore.MaxLevel)]++;
+        bool[] available = GetAvailableNpcSlots();
+        if (!HasGameplayParticipants)
         {
-            FishCore fish = activeNpcFish[activeNpcFish.Count - 1];
-            activeNpcFish.RemoveAt(activeNpcFish.Count - 1);
-            if (fish != null && fish.gameObject.activeInHierarchy) LeanPool.Despawn(fish.gameObject);
-        }
-
-        if (!HasActivePlayers() && keepEveryNpcTypeVisible && NPCFish != null && initialNpcCount > 0)
-        {
-            for (int slot = 0; slot < NPCFish.Length; slot++)
+            for (int level = 1; level <= FishCore.MaxLevel; level++)
             {
-                if (NPCFish[slot] == null) continue;
-                bool duplicatedSlot = false;
-                for (int earlier = 0; earlier < slot; earlier++)
-                    if (NPCFish[earlier] == NPCFish[slot]) { duplicatedSlot = true; break; }
-                if (duplicatedSlot) continue;
-
-                bool exists = false;
-                for (int i = 0; i < activeNpcFish.Count; i++)
-                    if (activeNpcFish[i].npcPrefabSlot == slot) { exists = true; break; }
-
-                if (exists) continue;
-
-                if (activeNpcFish.Count >= targetCount)
-                {
-                    int removeIndex = -1;
-                    for (int i = activeNpcFish.Count - 1; i >= 0; i--)
-                    {
-                        int indexToCheck = activeNpcFish[i].npcPrefabSlot;
-                        int copies = 0;
-                        for (int j = 0; j < activeNpcFish.Count; j++)
-                            if (activeNpcFish[j].npcPrefabSlot == indexToCheck) copies++;
-                        if (copies > 1 || indexToCheck < 0) { removeIndex = i; break; }
-                    }
-
-                    if (removeIndex < 0) break;
-                    FishCore duplicate = activeNpcFish[removeIndex];
-                    activeNpcFish.RemoveAt(removeIndex);
-                    if (duplicate != null && duplicate.gameObject.activeInHierarchy) LeanPool.Despawn(duplicate.gameObject);
-                }
-
-                SpawnFish(NPCFish[slot], GetRandomPosition(), Mathf.Clamp(slot + 1, 1, 7), false);
+                if (fishByLevel[level] == 0) TrySpawnNpcInLevelRange(level, level, available);
             }
+            return;
         }
 
-        int maximumPerCheck = activeEventType == 1 && Time.time < activeEventEndTime
-            ? Mathf.Max(1, madnessNpcSpawnPerTick) : 1;
-        int remaining = fillAll ? targetCount - activeNpcFish.Count :
-            Mathf.Min(maximumPerCheck, targetCount - activeNpcFish.Count);
-        for (int i = 0; i < remaining; i++)
+        RefillEdibleNpcFish(fishByLevel, available, fillAll);
+    }
+
+    private void RefillEdibleNpcFish(int[] fishByLevel, bool[] available, bool fillAll)
+    {
+        int target = GetEdibleNpcTargetCount();
+        if (target <= 0) return;
+        int[] playersByLevel = new int[FishCore.MaxLevel + 1];
+        int playerCount = 0;
+        for (int i = 0; i < allActiveFish.Count; i++)
         {
-            if (NPCFish == null || NPCFish.Length == 0) break;
-            int level = GetNpcLevelByPlayerDistribution();
-            GameObject prefab = GetNpcPrefabForLevel(level);
-            if (prefab == null) break;
-            if (SpawnFish(prefab, GetRandomPosition(), level, false) == null) break;
+            FishCore fish = allActiveFish[i];
+            if (fish == null || !fish.isPlayer || fish.isDead || !fish.gameObject.activeInHierarchy) continue;
+            playersByLevel[Mathf.Clamp(fish.level, 1, FishCore.MaxLevel)]++;
+            playerCount++;
+        }
+        if (playerCount == 0) return; // 玩家等待复活期间暂停按等级补鱼。
+
+        bool madness = activeEventType == 1 && Time.time < activeEventEndTime;
+        int budget = fillAll ? target : (madness ? Mathf.Max(1, madnessNpcSpawnPerTick) : 1);
+        int coveredPlayers = 0;
+        int edibleFish = 0;
+        for (int level = 1; level <= FishCore.MaxLevel && budget > 0; level++)
+        {
+            edibleFish += fishByLevel[level];
+            if (playersByLevel[level] == 0) continue;
+
+            coveredPlayers += playersByLevel[level];
+            // 从低等级向上补足可吃的鱼，确保高等级鱼不会占用低等级玩家的名额。
+            int demand = (int)(((long)target * coveredPlayers + playerCount - 1) / playerCount);
+            while (edibleFish < demand && budget > 0)
+            {
+                if (TrySpawnNpcInLevelRange(1, level, available) == null) break;
+                edibleFish++;
+                budget--;
+            }
         }
     }
 
     public void NotifyFishDespawned(FishCore fish)
     {
         if (fish == null) return;
+        ReleaseFishItemEffects(fish);
         ReleaseEquippedVorticesForOwner(fish);
-        activeNpcFish.Remove(fish);
+        if (activeNpcFish.Remove(fish)) npcSwimModesDirty = true;
         activeSpecialFish.Remove(fish);
         allActiveFish.Remove(fish);
         FishVisuals visuals = fish.GetComponent<FishVisuals>();
@@ -795,6 +1322,7 @@ public class FishManager : MonoBehaviour
 
     private void RefreshItemPopulation(bool fillAll)
     {
+        if (!HasGameplayParticipants) return;
         NormalizeLegacyItemSlots();
 
         for (int i = activeItems.Count - 1; i >= 0; i--)
@@ -873,71 +1401,13 @@ public class FishManager : MonoBehaviour
             return;
         }
 
-        localKeyboardFish = SpawnFish(
-            PlayerFish[0],
-            (minBounds + maxBounds) * 0.5f,
-            1,
-            true,
-            0L,
-            "本地键盘玩家");
+        localKeyboardFish = SpawnFish( PlayerFish[0], (minBounds + maxBounds) * 0.5f, 1, true, 0L, "本地键盘玩家");
         if (localKeyboardFish != null)
         {
             localKeyboardFish.SetBoostMultiplier(localBoostMultiplier);
-            SpawnInitialEntities();
+            SpawnNpcPreyForEnteringPlayer(localKeyboardFish);
             Debug.Log("已创建本地键盘鱼：方向键/WASD 移动，空格加速。");
         }
-    }
-
-    private int GetNpcLevelByPlayerDistribution()
-    {
-        float levelSum = 0f;
-        int playerCount = 0;
-        GameObject[] players = GameObject.FindGameObjectsWithTag("Player");
-        for (int i = 0; i < players.Length; i++)
-        {
-            if (players[i] == null || !players[i].activeInHierarchy) continue;
-            FishCore player = players[i].GetComponent<FishCore>();
-            if (player == null || !player.isPlayer || player.isDead) continue;
-            levelSum += player.level;
-            playerCount++;
-        }
-
-        // 尚无玩家时用 4 级作为初始参考等级；有玩家时按在场玩家平均等级调整 NPC 等级区间。
-        float referenceLevel = playerCount > 0 ? levelSum / playerCount : 4f;
-        int maxNpcLevel = Mathf.Max(1, Mathf.Min(7, NPCFish.Length));
-        float roll = Random.value;
-        int minLevel;
-        int maxLevel;
-        if (roll < 0.6f) // 低等级 60%
-        {
-            minLevel = Mathf.Max(1, Mathf.FloorToInt(referenceLevel) - 3);
-            maxLevel = Mathf.Max(minLevel, Mathf.FloorToInt(referenceLevel) - 1);
-        }
-        else if (roll < 0.9f) // 中等级 30%
-        {
-            minLevel = Mathf.Max(1, Mathf.RoundToInt(referenceLevel) - 1);
-            maxLevel = Mathf.Max(minLevel, Mathf.RoundToInt(referenceLevel) + 1);
-        }
-        else // 高等级 10%
-        {
-            minLevel = Mathf.Max(1, Mathf.CeilToInt(referenceLevel) + 1);
-            maxLevel = Mathf.Max(minLevel, Mathf.CeilToInt(referenceLevel) + 3);
-        }
-
-        minLevel = Mathf.Clamp(minLevel, 1, maxNpcLevel);
-        maxLevel = Mathf.Clamp(maxLevel, minLevel, maxNpcLevel);
-        return Random.Range(minLevel, maxLevel + 1);
-    }
-
-    private GameObject GetNpcPrefabForLevel(int level)
-    {
-        if (NPCFish == null || NPCFish.Length == 0) return null;
-        int preferredIndex = Mathf.Clamp(level - 1, 0, NPCFish.Length - 1);
-        if (NPCFish[preferredIndex] != null) return NPCFish[preferredIndex];
-
-        for (int i = 0; i < NPCFish.Length; i++)
-            if (NPCFish[i] != null) return NPCFish[i];
-        return null;
     }
 
     private Vector2 GetRandomPosition()
@@ -945,12 +1415,68 @@ public class FishManager : MonoBehaviour
         return new Vector2(Random.Range(minBounds.x, maxBounds.x), Random.Range(minBounds.y, maxBounds.y));
     }
 
+    private bool TryFindNpcSpawnPosition(FishCore fish, Vector2 preferred, out Vector2 position)
+    {
+        Physics.SyncTransforms();
+        Vector2 half = GetFishBodyHalfSize(fish, out Vector2 center);
+        Vector2 bodyMin = center - half;
+        Vector2 bodyMax = center + half;
+        Vector2 low = Vector2.Max(minBounds, minBounds - bodyMin);
+        Vector2 high = Vector2.Min(maxBounds, maxBounds - bodyMax);
+        position = preferred;
+        if (low.x > high.x || low.y > high.y) return false;
+
+        Vector2 gap = Vector2.one * Mathf.Max(0f, npcSpawnSpacing);
+        npcSpawnExclusions.Clear();
+        for (int i = 0; i < allActiveFish.Count; i++)
+        {
+            FishCore other = allActiveFish[i];
+            if (other == null || other == fish || other.isDead || !other.gameObject.activeInHierarchy) continue;
+            Vector2 otherHalf = GetFishBodyHalfSize(other, out Vector2 otherOffset);
+            Vector2 otherCenter = (Vector2)other.transform.position + otherOffset;
+            Vector2 forbiddenMin = otherCenter - otherHalf - gap - bodyMax;
+            Vector2 forbiddenMax = otherCenter + otherHalf + gap - bodyMin;
+            npcSpawnExclusions.Add(Rect.MinMaxRect(forbiddenMin.x, forbiddenMin.y, forbiddenMax.x, forbiddenMax.y));
+        }
+
+        preferred = new Vector2(Mathf.Clamp(preferred.x, low.x, high.x), Mathf.Clamp(preferred.y, low.y, high.y));
+        if (IsNpcSpawnClear(preferred))
+        {
+            position = preferred;
+            return true;
+        }
+
+        // 优先在建议位置附近找空位，再逐步扩大到整片水域。
+        for (int attempt = 1; attempt <= NpcSpawnAttempts; attempt++)
+        {
+            float reach = Mathf.Clamp01(attempt * 2f / NpcSpawnAttempts);
+            Vector2 radius = (high - low) * reach;
+            Vector2 searchLow = Vector2.Max(low, preferred - radius);
+            Vector2 searchHigh = Vector2.Min(high, preferred + radius);
+            Vector2 candidate = new Vector2(Random.Range(searchLow.x, searchHigh.x), Random.Range(searchLow.y, searchHigh.y));
+            if (!IsNpcSpawnClear(candidate)) continue;
+            position = candidate;
+            return true;
+        }
+        return false;
+    }
+
+    private bool IsNpcSpawnClear(Vector2 position)
+    {
+        for (int i = 0; i < npcSpawnExclusions.Count; i++)
+        {
+            Rect blocked = npcSpawnExclusions[i];
+            if (position.x > blocked.xMin && position.x < blocked.xMax && position.y > blocked.yMin && position.y < blocked.yMax) return false;
+        }
+        return true;
+    }
+
     public FishCore SpawnFish(GameObject prefab, Vector2 pos, int level, bool isPlayer, long playerId = 0L, string name = "NPC", bool grantSpawnInvincibility = true)
     {
         if (prefab == null) return null;
+        if (!isPlayer && !HasGameplayParticipants && SpecialFish != null && System.Array.IndexOf(SpecialFish, prefab) >= 0) return null;
         GameObject obj = LeanPool.Spawn(prefab, entityRoot);
-        pos = ClampPosition(pos);
-        obj.transform.position = new Vector3(pos.x, pos.y, ActiveFishPlaneZ);
+        if (obj == null) return null;
 
         FishCore core = obj.GetComponent<FishCore>();
         if (core == null)
@@ -961,14 +1487,13 @@ public class FishManager : MonoBehaviour
         }
 
         // 每次从LeanPool取出都按预制体的原始尺寸应用全局倍率，避免反复缩放造成累计误差。
-        core.ApplyGlobalSizeMultiplier(globalFishScale);
-        core.level = level;
+        core.level = Mathf.Clamp(level, 1, FishCore.MaxLevel);
         core.isPlayer = isPlayer;
         core.playerName = name;
         core.playerId = playerId;
         core.specialFishType = -1;
         core.npcPrefabSlot = -1;
-        for (int i = 0; SpecialFish != null && i < SpecialFish.Length; i++)
+        for (int i = 0; SpecialFish != null && i < SpecialFish.Length && i < SpecialFishTypeCount; i++)
         {
             if (SpecialFish[i] == prefab)
             {
@@ -983,11 +1508,29 @@ public class FishManager : MonoBehaviour
                 if (NPCFish[i] == prefab)
                 {
                     core.npcPrefabSlot = i;
+                    core.level = GetNpcLevelForSlot(i);
                     break;
                 }
             }
         }
 
+        core.ApplyGlobalSizeMultiplier(GetFishSizeScale(core));
+        pos = ClampPosition(pos);
+        if (!isPlayer && core.specialFishType < 0 && !TryFindNpcSpawnPosition(core, pos, out pos))
+        {
+            LeanPool.Despawn(obj);
+            return null;
+        }
+        Vector3 worldPosition = new Vector3(pos.x, pos.y, ActiveFishPlaneZ);
+        obj.transform.position = worldPosition;
+        Rigidbody body = obj.GetComponent<Rigidbody>();
+        if (body != null)
+        {
+            body.position = worldPosition;
+            body.useGravity = false;
+            body.isKinematic = true;
+            body.detectCollisions = true;
+        }
         core.ResetGameplayEffects();
         core.isDead = false;
         core.score = 0;
@@ -997,15 +1540,7 @@ public class FishManager : MonoBehaviour
         core.canEatHigher = false;
         core.SetBoosting(false);
         core.SetBoostMultiplier(localBoostMultiplier);
-        SpriteRenderer[] fishRenderers = obj.GetComponentsInChildren<SpriteRenderer>(true);
-        for (int i = 0; i < fishRenderers.Length; i++)
-        {
-            Color color = fishRenderers[i].color;
-            color.a = 1f;
-            fishRenderers[i].color = color;
-        }
-        core.speedMultiplier = core.specialFishType == 0 ? 1.5f :
-            (core.specialFishType == 3 ? Mathf.Max(1f, sharkSpeedMultiplier) : 1f);
+        core.speedMultiplier = core.specialFishType == LightningFishType ? 1.5f : (core.specialFishType == SharkFishType ? Mathf.Max(1f, sharkSpeedMultiplier) : 1f);
         core.baseSpeed = globalBaseSpeed;
         core.RefreshLevelSpeed();
 
@@ -1030,7 +1565,7 @@ public class FishManager : MonoBehaviour
         allActiveFish.Add(core);
         AssignFishSortingOrder(obj.GetComponent<FishVisuals>());
 
-        if (!isPlayer && core.specialFishType >= 0 && core.specialFishType < 4)
+        if (!isPlayer && core.specialFishType >= 0 && core.specialFishType < SpecialFishTypeCount)
         {
             activeSpecialFish.Remove(core);
             activeSpecialFish.Add(core);
@@ -1040,6 +1575,7 @@ public class FishManager : MonoBehaviour
         {
             activeNpcFish.Remove(core);
             activeNpcFish.Add(core);
+            npcSwimModesDirty = true;
         }
         if (isPlayer)
         {
@@ -1047,31 +1583,188 @@ public class FishManager : MonoBehaviour
                 core.ApplyInvincibility(playerSpawnInvincibleSeconds);
             if (playerId == 0L) localKeyboardFish = core;
         }
-        if (core.specialFishType == 3) sharkFish = core;
-        if (core.specialFishType == 2) core.StartSpecialLifetime(10f);
+        if (core.specialFishType == SharkFishType) sharkFish = core;
+        if (core.specialFishType == GiantFishType) core.StartSpecialLifetime(10f);
+        if (isPlayer)
+        {
+            UpdateParticipationState();
+            npcPreyRefreshPending = true;
+        }
         return core;
     }
 
 
     public bool HasActivePlayers()
     {
-        GameObject[] players = GameObject.FindGameObjectsWithTag("Player");
-        for (int i = 0; i < players.Length; i++)
+        return GetActivePlayerCount() > 0;
+    }
+
+    public void CopyChaseCandidates(List<FishCore> destination)
+    {
+        destination.Clear();
+        for (int i = 0; i < allActiveFish.Count; i++)
         {
-            if (players[i] == null || !players[i].activeInHierarchy) continue;
-            FishCore core = players[i].GetComponent<FishCore>();
-            if (core != null && core.isPlayer && !core.isDead) return true;
+            FishCore fish = allActiveFish[i];
+            if (fish == null || !fish.isPlayer || fish.isDead || fish.isInvisible || fish.isInvincible || !fish.gameObject.activeInHierarchy) continue;
+            destination.Add(fish);
         }
-        return false;
+    }
+
+    private void UpdateParticipationState()
+    {
+        bool present = HasActivePlayers() || pendingRemoteRespawns.Count > 0 || localKeyboardRespawnPending;
+        if (present == gameplayParticipantsPresent) return;
+        gameplayParticipantsPresent = present;
+        if (present)
+        {
+            ScheduleNextSpecialEvent();
+            initialItemsSeeded = true;
+            RefreshItemPopulation(true);
+            npcPreyRefreshPending = true;
+            nextItemSpawnTime = Time.time + Mathf.Max(0.2f, itemRespawnInterval);
+        }
+        else
+        {
+            npcPreyRefreshPending = false;
+            EnterImmersiveMode();
+        }
+        for (int i = 0; i < activeFishVisuals.Count; i++)
+            if (activeFishVisuals[i] != null) activeFishVisuals[i].RefreshTextVisibility();
+    }
+
+    private void EnterImmersiveMode()
+    {
+        StopAuroraVisual();
+        if (activeEventType != 0) EndSpecialEvent();
+        for (int i = vortices.Count - 1; i >= 0; i--) DespawnVortexEvent(vortices[i]);
+        vortices.Clear();
+        for (int i = activeSpecialFish.Count - 1; i >= 0; i--) DespawnManagedFish(activeSpecialFish[i]);
+        activeSpecialFish.Clear();
+        sharkFish = null;
+        for (int i = activeItems.Count - 1; i >= 0; i--)
+            if (activeItems[i] != null && activeItems[i].activeInHierarchy) ReturnPooledEventVisual(activeItems[i]);
+        activeItems.Clear();
+        for (int i = activeItemVortices.Count - 1; i >= 0; i--) ReturnEquippedVortex(activeItemVortices[i]);
+        activeItemVortices.Clear();
+        activeSlowFields.Clear();
+        ClearFishItemEffects();
+        initialItemsSeeded = false;
+        RefreshNpcPopulation(true);
+    }
+
+    private void DespawnManagedFish(FishCore fish)
+    {
+        if (fish == null) return;
+        NotifyFishDespawned(fish);
+        NotifySharkDespawned(fish);
+        fish.isDead = true;
+        fish.PrepareUpgradeEffectForDespawn();
+        if (fish.gameObject.activeInHierarchy) LeanPool.Despawn(fish.gameObject);
+    }
+
+    public GameObject GetItemEffectPrefab(int slot)
+    {
+        return ItemEffs != null && slot >= 0 && slot < ItemEffs.Length ? ItemEffs[slot] : null;
+    }
+
+    private GameObject SpawnFollowingItemEffect(FishCore owner, int slot)
+    {
+        GameObject prefab = GetItemEffectPrefab(slot);
+        if (owner == null || prefab == null) return null;
+        GameObject visual = LeanPool.Spawn(prefab, owner.transform);
+        if (visual == null) return null;
+        visual.transform.localPosition = prefab.transform.localPosition;
+        visual.transform.localRotation = prefab.transform.localRotation;
+        visual.transform.localScale = prefab.transform.localScale;
+        Collider[] colliders = visual.GetComponentsInChildren<Collider>(true);
+        for (int i = 0; i < colliders.Length; i++) colliders[i].enabled = false;
+        Rigidbody[] bodies = visual.GetComponentsInChildren<Rigidbody>(true);
+        for (int i = 0; i < bodies.Length; i++) bodies[i].detectCollisions = false;
+        ParticleSystem[] systems = visual.GetComponentsInChildren<ParticleSystem>(true);
+        for (int i = 0; i < systems.Length; i++)
+        {
+            ParticleSystem.MainModule main = systems[i].main;
+            main.simulationSpace = ParticleSystemSimulationSpace.Local;
+        }
+        visual.SetActive(true);
+        RestartPooledParticles(visual);
+        return visual;
+    }
+
+    public void ShowFishItemEffect(FishCore owner, int slot, float duration)
+    {
+        if (owner == null || owner.isDead || !owner.gameObject.activeInHierarchy || slot < 0 || slot > 3 || duration <= 0f) return;
+        for (int i = 0; i < activeFishItemEffects.Count; i++)
+        {
+            FishItemEffectState existing = activeFishItemEffects[i];
+            if (existing.owner != owner || existing.slot != slot) continue;
+            existing.expiresAt = Time.time + duration;
+            if (existing.visual == null) existing.visual = SpawnFollowingItemEffect(owner, slot);
+            else RestartPooledParticles(existing.visual);
+            return;
+        }
+        GameObject visual = SpawnFollowingItemEffect(owner, slot);
+        if (visual == null) return;
+        FishItemEffectState state = new FishItemEffectState();
+        state.owner = owner;
+        state.slot = slot;
+        state.visual = visual;
+        state.expiresAt = Time.time + duration;
+        activeFishItemEffects.Add(state);
+    }
+
+    private void TickFishItemEffects()
+    {
+        for (int i = activeFishItemEffects.Count - 1; i >= 0; i--)
+        {
+            FishItemEffectState state = activeFishItemEffects[i];
+            if (state.visual != null && state.owner != null && !state.owner.isDead && state.owner.gameObject.activeInHierarchy && Time.time < state.expiresAt) continue;
+            activeFishItemEffects.RemoveAt(i);
+            ReturnPooledEventVisual(state.visual);
+        }
+    }
+
+    public void ReleaseFishItemEffects(FishCore owner)
+    {
+        for (int i = activeFishItemEffects.Count - 1; i >= 0; i--)
+        {
+            FishItemEffectState state = activeFishItemEffects[i];
+            if (state.owner != owner) continue;
+            activeFishItemEffects.RemoveAt(i);
+            ReturnPooledEventVisual(state.visual);
+        }
+    }
+
+    public void QueueFishItemEffectsForSafeDespawn(FishCore owner)
+    {
+        for (int i = activeFishItemEffects.Count - 1; i >= 0; i--)
+        {
+            FishItemEffectState state = activeFishItemEffects[i];
+            if (state.owner != owner) continue;
+            activeFishItemEffects.RemoveAt(i);
+            QueueUpgradeEffectForSafeDespawn(state.visual);
+        }
+    }
+
+    private void ClearFishItemEffects()
+    {
+        for (int i = activeFishItemEffects.Count - 1; i >= 0; i--) ReturnPooledEventVisual(activeFishItemEffects[i].visual);
+        activeFishItemEffects.Clear();
+    }
+
+    private static Vector3 GetSafeVortexScale(Vector3 scale)
+    {
+        if (Mathf.Abs(scale.z) < 0.001f) scale.z = Mathf.Max(0.01f, Mathf.Abs(scale.x));
+        return scale;
     }
 
     private void TrySpawnSharkIfNeeded()
     {
         // 不再由玩家入场必定生成，鲨鱼仅在随机刷新命中概率并选中鲨鱼时出现。
-        if (!HasActivePlayers() || SpecialFish == null || SpecialFish.Length <= 3 || SpecialFish[3] == null) return;
+        if (!HasActivePlayers() || SpecialFish == null || SpecialFish.Length <= SharkFishType || SpecialFish[SharkFishType] == null) return;
         if (sharkFish != null && sharkFish.gameObject.activeInHierarchy) return;
         if (CountActiveSpecialFish() >= GetDynamicMaxSpecialCount()) return;
-        SpawnFish(SpecialFish[3], GetRandomPosition(), 9, false);
+        SpawnFish(SpecialFish[SharkFishType], GetRandomPosition(), FishCore.MaxLevel, false);
     }
 
     public void NotifySharkDespawned(FishCore shark)
@@ -1088,7 +1781,18 @@ public class FishManager : MonoBehaviour
     {
         if (source == null || duration <= 0f) return;
 
-        // 五秒内范围始终随持有者移动，后续靠近的鱼也会被减速。
+        // 同一持有者重复拾取刷新计时，确保减速场与特效同步结束。
+        for (int i = 0; i < activeSlowFields.Count; i++)
+        {
+            SlowFieldState existing = activeSlowFields[i];
+            if (existing.owner != source) continue;
+            existing.radius = Mathf.Max(0.1f, radius);
+            existing.multiplier = Mathf.Clamp01(multiplier);
+            existing.expiresAt = Time.time + duration;
+            TickSlowFields();
+            return;
+        }
+        // 范围始终随持有者移动，后续靠近的鱼也会被减速。
         SlowFieldState field = new SlowFieldState();
         field.owner = source;
         field.radius = Mathf.Max(0.1f, radius);
@@ -1103,8 +1807,7 @@ public class FishManager : MonoBehaviour
         for (int i = activeSlowFields.Count - 1; i >= 0; i--)
         {
             SlowFieldState field = activeSlowFields[i];
-            if (field.owner == null || field.owner.isDead ||
-                !field.owner.gameObject.activeInHierarchy || Time.time >= field.expiresAt)
+            if (field.owner == null || field.owner.isDead || !field.owner.gameObject.activeInHierarchy || Time.time >= field.expiresAt)
             {
                 activeSlowFields.RemoveAt(i);
                 continue;
@@ -1128,11 +1831,10 @@ public class FishManager : MonoBehaviour
         if (owner != null)
         {
             FishVisuals fishVisuals = owner.GetComponent<FishVisuals>();
-            SpriteRenderer fishSprite = fishVisuals != null ? fishVisuals.spriteRenderer : null;
-            if (fishSprite != null)
+            Bounds bodyBounds;
+            if (fishVisuals != null && fishVisuals.TryGetBodyBounds(out bodyBounds))
             {
-                Vector3 fishSize = fishSprite.bounds.size;
-                float diameter = Mathf.Max(fishSize.x, fishSize.y);
+                float diameter = Mathf.Max(bodyBounds.size.x, bodyBounds.size.y);
                 if (diameter > 0.001f) return diameter * 1.5f;
             }
         }
@@ -1142,36 +1844,27 @@ public class FishManager : MonoBehaviour
 
     public bool EquipVortexItem(FishCore owner, ItemBase item, float duration, float fallbackRadius)
     {
-        if (owner == null || !owner.isPlayer || owner.isDead || item == null ||
-            item.type != ItemType.Vortex || item.IsEquippedVortex ||
-            !item.gameObject.activeInHierarchy) return false;
+        if (owner == null || !owner.isPlayer || owner.isDead || item == null || item.type != ItemType.Vortex || item.IsEquippedVortex || !item.gameObject.activeInHierarchy) return false;
 
-        // 关键：使用触发拾取的这一个道具实例，绝对不 Instantiate，也不 LeanPool.Spawn 新漩涡。
-        if (!item.MarkAsEquippedVortex()) return false;
-        NotifyItemDespawned(item.gameObject);
-
-        Transform itemTransform = item.transform;
-        itemTransform.SetParent(owner.transform, false);
-        itemTransform.localPosition = Vector3.zero;
-        itemTransform.localRotation = Quaternion.identity;
-        itemTransform.localScale = item.equippedVortexLocalScale;
-
-        // 道具变成鱼的子物体后，正常绘制在鱼的上层，避免被鱼身完全遮住。
-        FishVisuals visuals = owner.GetComponent<FishVisuals>();
-        SpriteRenderer fishRenderer = visuals != null ? visuals.spriteRenderer : null;
-        if (fishRenderer != null)
+        if (GetItemEffectPrefab(4) == null)
         {
-            Renderer[] renderers = item.GetComponentsInChildren<Renderer>(true);
-            for (int i = 0; i < renderers.Length; i++)
-            {
-                renderers[i].sortingLayerID = fishRenderer.sortingLayerID;
-                renderers[i].sortingOrder = Mathf.Min(32767, fishRenderer.sortingOrder + 1);
-            }
+            Debug.LogWarning("[FishManager] 请在 ItemEffs[4] 绑定漩涡特效；此次未消耗漩涡道具。");
+            return false;
         }
-        RestartPooledParticles(item.gameObject);
+        GameObject visual = SpawnFollowingItemEffect(owner, 4);
+        if (visual == null) return false;
+        if (!item.MarkAsEquippedVortex())
+        {
+            ReturnPooledEventVisual(visual);
+            return false;
+        }
+        NotifyItemDespawned(item.gameObject);
+        visual.transform.localPosition = Vector3.zero;
+        visual.transform.localScale = GetSafeVortexScale(item.equippedVortexLocalScale);
+        LeanPool.Despawn(item.gameObject);
 
         ItemVortexState state = new ItemVortexState();
-        state.visual = item.gameObject;
+        state.visual = visual;
         state.owner = owner;
         state.ownerLevel = owner.level;
         state.radius = GetItemVortexRadius(owner, fallbackRadius);
@@ -1206,27 +1899,28 @@ public class FishManager : MonoBehaviour
     {
         if (oldFish == null || newFish == null) return;
 
-        // 升级换整条玩家鱼时，继续使用同一个道具实例和原定时长。
+        // 升级换整条玩家鱼时，继续使用同一个漩涡特效和原定时长。
         for (int i = 0; i < activeItemVortices.Count; i++)
         {
             ItemVortexState state = activeItemVortices[i];
             if (state.owner != oldFish || state.visual == null) continue;
 
-            ItemBase item = state.visual.GetComponent<ItemBase>();
+            Quaternion localRotation = state.visual.transform.localRotation;
+            Vector3 localScale = state.visual.transform.localScale;
             state.visual.transform.SetParent(newFish.transform, false);
             state.visual.transform.localPosition = Vector3.zero;
-            state.visual.transform.localRotation = Quaternion.identity;
-            if (item != null) state.visual.transform.localScale = item.equippedVortexLocalScale;
+            state.visual.transform.localRotation = localRotation;
+            state.visual.transform.localScale = localScale;
 
             FishVisuals newVisuals = newFish.GetComponent<FishVisuals>();
-            SpriteRenderer newFishSprite = newVisuals != null ? newVisuals.spriteRenderer : null;
-            if (newFishSprite != null)
+            Renderer newFishRenderer = newVisuals != null ? newVisuals.bodyRenderer : null;
+            if (newFishRenderer != null)
             {
                 Renderer[] renderers = state.visual.GetComponentsInChildren<Renderer>(true);
                 for (int rendererIndex = 0; rendererIndex < renderers.Length; rendererIndex++)
                 {
-                    renderers[rendererIndex].sortingLayerID = newFishSprite.sortingLayerID;
-                    renderers[rendererIndex].sortingOrder = Mathf.Min(32767, newFishSprite.sortingOrder + 1);
+                    renderers[rendererIndex].sortingLayerID = newFishRenderer.sortingLayerID;
+                    renderers[rendererIndex].sortingOrder = Mathf.Min(32767, newFishRenderer.sortingOrder + 1);
                 }
             }
 
@@ -1265,8 +1959,7 @@ public class FishManager : MonoBehaviour
         for (int i = activeItemVortices.Count - 1; i >= 0; i--)
         {
             ItemVortexState state = activeItemVortices[i];
-            if (state.visual == null || state.owner == null || state.owner.isDead ||
-                !state.owner.gameObject.activeInHierarchy || Time.time >= state.expiresAt)
+            if (state.visual == null || state.owner == null || state.owner.isDead || !state.owner.gameObject.activeInHierarchy || Time.time >= state.expiresAt)
             {
                 activeItemVortices.RemoveAt(i);
                 ReturnEquippedVortex(state);
@@ -1284,8 +1977,7 @@ public class FishManager : MonoBehaviour
             for (int j = 0; j < allActiveFish.Count; j++)
             {
                 FishCore fish = allActiveFish[j];
-                if (fish == null || fish == state.owner || fish.isDead ||
-                    !fish.gameObject.activeInHierarchy) continue;
+                if (fish == null || fish == state.owner || fish.isDead || !fish.gameObject.activeInHierarchy) continue;
 
                 // 只吸附持有者当前规则下真正能吃的鱼，而不是简单比较等级：
                 // 1) NPC/特殊鱼：玩家等级 >= 目标等级即可吸附；
@@ -1296,9 +1988,7 @@ public class FishManager : MonoBehaviour
                 bool canOwnerEat;
                 if (fish.isPlayer)
                 {
-                    canOwnerEat = state.owner.canEatHigher &&
-                                  state.owner.level > fish.level &&
-                                  !fish.isInvincible;
+                    canOwnerEat = state.owner.canEatHigher && state.owner.level > fish.level && !fish.isInvincible;
                 }
                 else
                 {
@@ -1317,6 +2007,7 @@ public class FishManager : MonoBehaviour
     public void HandlePlayerDeath(FishCore player)
     {
         if (player == null) return;
+        int respawnLevel = Mathf.Max(1, Mathf.Clamp(player.level, 1, FishCore.MaxLevel) - Mathf.Max(0, playerDeathLevelLoss));
         Vector3 spawnPosition = player.transform.position;
         long playerId = player.playerId;
         string playerName = player.playerName;
@@ -1330,23 +2021,33 @@ public class FishManager : MonoBehaviour
             if (localKeyboardFish == player) localKeyboardFish = null;
             localKeyboardRespawnPending = true;
         }
+        int respawnTicket = ++nextRespawnTicket;
+        respawnTickets[playerId] = respawnTicket;
+        playerRespawnPositions[playerId] = ClampPosition(new Vector2(spawnPosition.x, spawnPosition.y));
         player.PrepareUpgradeEffectForDespawn();
         LeanPool.Despawn(player.gameObject);
-        StartCoroutine(RespawnPlayerAfterDelay(playerId, playerName, spawnPosition));
+        StartCoroutine(RespawnPlayerAfterDelay(playerId, playerName, spawnPosition, respawnLevel, respawnTicket));
     }
 
-    private System.Collections.IEnumerator RespawnPlayerAfterDelay(long playerId, string playerName, Vector3 spawnPosition)
+    private System.Collections.IEnumerator RespawnPlayerAfterDelay(long playerId, string playerName, Vector3 spawnPosition, int respawnLevel, int respawnTicket)
     {
         yield return new WaitForSeconds(3f);
+        int currentTicket;
+        if (!respawnTickets.TryGetValue(playerId, out currentTicket) || currentTicket != respawnTicket) yield break;
+        respawnTickets.Remove(playerId);
+        playerRespawnPositions.Remove(playerId);
         if (playerId > 0 && !pendingRemoteRespawns.Remove(playerId)) yield break;
         if (playerId == 0L && !localKeyboardRespawnPending) yield break;
-        if (PlayerFish == null || PlayerFish.Length == 0 || PlayerFish[0] == null)
+        int prefabIndex = Mathf.Clamp(respawnLevel, 1, FishCore.MaxLevel) - 1;
+        if (PlayerFish == null || PlayerFish.Length == 0 || prefabIndex < 0 || prefabIndex >= PlayerFish.Length || PlayerFish[prefabIndex] == null)
         {
             if (playerId == 0L) localKeyboardRespawnPending = false;
+            Debug.LogError("复活失败：未配置对应等级的 PlayerFish，等级=" + respawnLevel);
+            UpdateParticipationState();
             yield break;
         }
         Vector2 position = ClampPosition(new Vector2(spawnPosition.x, spawnPosition.y));
-        SpawnFish(PlayerFish[0], position, 1, true, playerId, playerName);
+        SpawnFish(PlayerFish[prefabIndex], position, respawnLevel, true, playerId, playerName);
         if (playerId == 0L) localKeyboardRespawnPending = false;
     }
 
@@ -1359,8 +2060,9 @@ public class FishManager : MonoBehaviour
         if (oldFish == null || !oldFish.isPlayer || oldFish.isDead) return null;
         if (PlayerFish == null || PlayerFish.Length == 0) return null;
 
-        int prefabIndex = Mathf.Clamp(newLevel - 1, 0, PlayerFish.Length - 1);
-        GameObject levelPrefab = PlayerFish[prefabIndex];
+        newLevel = Mathf.Clamp(newLevel, 1, FishCore.MaxLevel);
+        int prefabIndex = newLevel - 1;
+        GameObject levelPrefab = prefabIndex < PlayerFish.Length ? PlayerFish[prefabIndex] : null;
         if (levelPrefab == null)
         {
             Debug.LogError("升级失败：PlayerFish[" + prefabIndex + "] 未配置。");
@@ -1373,14 +2075,7 @@ public class FishManager : MonoBehaviour
         float oldSpeedMultiplier = oldFish.speedMultiplier;
         float oldBoostMultiplier = oldFish.boostMultiplier;
         bool oldBoosting = oldFish.isBoosting;
-        FishCore newFish = SpawnFish(
-            levelPrefab,
-            new Vector2(oldPosition.x, oldPosition.y),
-            newLevel,
-            true,
-            oldPlayerId,
-            oldPlayerName,
-            false);
+        FishCore newFish = SpawnFish( levelPrefab, new Vector2(oldPosition.x, oldPosition.y), newLevel, true, oldPlayerId, oldPlayerName, false);
 
         if (newFish == null) return null;
 
@@ -1423,7 +2118,7 @@ public class FishManager : MonoBehaviour
         if (upgradeEffectInFront)
         {
             FishVisuals fishVisuals = fishRoot.GetComponent<FishVisuals>();
-            SpriteRenderer fishRenderer = fishVisuals != null ? fishVisuals.spriteRenderer : null;
+            Renderer fishRenderer = fishVisuals != null ? fishVisuals.bodyRenderer : null;
             if (fishRenderer != null)
             {
                 Renderer[] effectRenderers = effect.GetComponentsInChildren<Renderer>(true);
@@ -1471,8 +2166,32 @@ public class FishManager : MonoBehaviour
         return new Vector2(Random.Range(area.xMin, area.xMax), Random.Range(area.yMin, area.yMax));
     }
 
+    private bool IsItemSpawnPositionAwayFromPlayers(Vector2 position)
+    {
+        float spacing = Mathf.Max(0.1f, itemPlayerSpawnSpacing);
+        float squared = spacing * spacing;
+        float entrySpacing = Mathf.Max(spacing, Mathf.Max(0.1f, itemPlayerEntrySpacing));
+        float entrySquared = entrySpacing * entrySpacing;
+        if ((position - (minBounds + maxBounds) * 0.5f).sqrMagnitude < entrySquared) return false;
+        foreach (Vector2 spawn in playerRespawnPositions.Values)
+            if ((position - spawn).sqrMagnitude < entrySquared) return false;
+        for (int i = 0; i < allActiveFish.Count; i++)
+        {
+            FishCore fish = allActiveFish[i];
+            if (fish == null || !fish.isPlayer || fish.isDead || !fish.gameObject.activeInHierarchy) continue;
+            if ((position - (Vector2)fish.transform.position).sqrMagnitude < squared) return false;
+            FishVisuals visuals = fish.GetComponent<FishVisuals>();
+            Bounds bounds;
+            if (visuals == null || !visuals.TryGetBodyBounds(out bounds)) continue;
+            Vector2 closest = new Vector2(Mathf.Clamp(position.x, bounds.min.x, bounds.max.x), Mathf.Clamp(position.y, bounds.min.y, bounds.max.y));
+            if ((position - closest).sqrMagnitude < squared) return false;
+        }
+        return true;
+    }
+
     private bool IsItemSpawnPositionFree(Vector2 position)
     {
+        if (!IsItemSpawnPositionAwayFromPlayers(position)) return false;
         float minimum = Mathf.Max(0.05f, itemMinSpacing);
         float minimumSquared = minimum * minimum;
 
@@ -1562,6 +2281,7 @@ public class FishManager : MonoBehaviour
 
     public void SpawnItem(int itemType, Vector2 pos)
     {
+        if (!HasGameplayParticipants) return;
         NormalizeLegacyItemSlots();
         if (itemType < 0 || itemType >= Items.Length || Items[itemType] == null) return;
         if (activeItems.Count >= GetDynamicMaxItemCount()) return;
@@ -1575,8 +2295,7 @@ public class FishManager : MonoBehaviour
         }
 
         Rect area = GetCentralSpawnRect(itemSpawnCenterRatio);
-        Vector2 position = new Vector2(Mathf.Clamp(pos.x, area.xMin, area.xMax),
-            Mathf.Clamp(pos.y, area.yMin, area.yMax));
+        Vector2 position = new Vector2(Mathf.Clamp(pos.x, area.xMin, area.xMax), Mathf.Clamp(pos.y, area.yMin, area.yMax));
 
         if (!IsItemSpawnPositionFree(position) && !TryFindItemSpawnPosition(out position)) return;
 
@@ -1606,6 +2325,7 @@ public class FishManager : MonoBehaviour
 
     private void TickSpecialEvents()
     {
+        if (!HasGameplayParticipants) return;
         if (activeEventType == 0)
         {
             if (Time.time >= nextEventTime) BeginNextSpecialEvent();
@@ -1623,6 +2343,7 @@ public class FishManager : MonoBehaviour
 
     private void BeginNextSpecialEvent()
     {
+        if (!HasGameplayParticipants) return;
         // 固定按1疯狂海域 -> 2极光祝福 -> 3漩涡风暴轮换，不再随机抽事件。
         activeEventType = Mathf.Clamp(nextSpecialEventType, 1, 3);
         nextSpecialEventType = activeEventType == 3 ? 1 : activeEventType + 1;
@@ -1646,11 +2367,7 @@ public class FishManager : MonoBehaviour
             int maxCount = Mathf.Max(1, maxActiveVortices);
             int count = Mathf.Clamp(initialVortexCount, 1, maxCount);
             int spawnedCount = 0;
-            Debug.Log("[FishManager] 漩涡风暴开始：Prefab=" +
-                (vortexEventPrefab != null ? vortexEventPrefab.name : "未配置，使用备用漩涡") +
-                "，初始数量=" + count + "，最大数量=" + maxCount +
-                "，生成范围=全屏，事件漩涡最小间距=" + vortexMinSpacing.ToString("F2") +
-                "，普通道具间距不参与判定");
+            Debug.Log("[FishManager] 漩涡风暴开始：Prefab=" + (GetItemEffectPrefab(4) != null ? GetItemEffectPrefab(4).name : "ItemEffs[4] 未配置") + "，初始数量=" + count + "，最大数量=" + maxCount + "，生成范围=全屏，事件漩涡最小间距=" + vortexMinSpacing.ToString("F2") + "，普通道具间距不参与判定");
             for (int i = 0; i < count; i++)
                 if (SpawnVortexEvent()) spawnedCount++;
             if (spawnedCount == 0)
@@ -1658,10 +2375,7 @@ public class FishManager : MonoBehaviour
             ScheduleNextVortex();
         }
 
-        Debug.Log("触发轮换事件：" + GetEventName(activeEventType) + "，下一事件：" +
-            GetEventName(nextSpecialEventType) + "，当前普通NPC：" + activeNpcFish.Count +
-            "，目标普通NPC：" + GetDesiredNpcCount() +
-            (activeEventType == 1 ? "，NPC速度倍率：" + madnessSpeedMultiplier.ToString("F1") : ""));
+        Debug.Log("触发轮换事件：" + GetEventName(activeEventType) + "，下一事件：" + GetEventName(nextSpecialEventType) + "，当前普通NPC：" + activeNpcFish.Count + "，可吃普通NPC补鱼目标：" + GetEdibleNpcTargetCount() + (activeEventType == 1 ? "，NPC速度倍率：" + madnessSpeedMultiplier.ToString("F1") : ""));
     }
 
     private void EndSpecialEvent()
@@ -1676,16 +2390,12 @@ public class FishManager : MonoBehaviour
         }
 
         StopMadnessDarkness();
-        if (auroraEffectInstance != null)
-        {
-            ReturnPooledEventVisual(auroraEffectInstance);
-            auroraEffectInstance = null;
-        }
+        StopAuroraVisual();
 
         bool wasMadness = activeEventType == 1;
         activeEventType = 0;
         activeEventEndTime = 0f;
-        if (wasMadness) RefreshNpcPopulation(true); // 疯狂海域结束恢复正常NPC数量。
+        if (wasMadness && HasGameplayParticipants) RefreshNpcPopulation(true);
         ScheduleNextSpecialEvent();
     }
 
@@ -1712,8 +2422,7 @@ public class FishManager : MonoBehaviour
         Color[] colors = { Color.black, Color.black, Color.black, Color.black };
         generatedOverlayTexture.SetPixels(colors);
         generatedOverlayTexture.Apply();
-        generatedOverlaySprite = Sprite.Create(generatedOverlayTexture, new Rect(0f, 0f, 2f, 2f),
-            new Vector2(0.5f, 0.5f), 1f);
+        generatedOverlaySprite = Sprite.Create(generatedOverlayTexture, new Rect(0f, 0f, 2f, 2f), new Vector2(0.5f, 0.5f), 1f);
 
         generatedOverlayPrefab = new GameObject("MadnessDarkness_RuntimePrefab");
         generatedOverlayPrefab.transform.position = new Vector3(99999f, 99999f, 99999f);
@@ -1731,11 +2440,8 @@ public class FishManager : MonoBehaviour
         if (darknessEffectInstance == null) return;
 
         darknessEffectInstance.SetActive(true);
-        darknessEffectInstance.transform.position = new Vector3(
-            (minBounds.x + maxBounds.x) * 0.5f, (minBounds.y + maxBounds.y) * 0.5f, ActiveFishPlaneZ - 0.05f);
-        darknessEffectInstance.transform.localScale = new Vector3(
-            Mathf.Max(0.1f, maxBounds.x - minBounds.x) * 1.15f,
-            Mathf.Max(0.1f, maxBounds.y - minBounds.y) * 1.15f, 1f);
+        darknessEffectInstance.transform.position = new Vector3( (minBounds.x + maxBounds.x) * 0.5f, (minBounds.y + maxBounds.y) * 0.5f, ActiveFishPlaneZ - 0.05f);
+        darknessEffectInstance.transform.localScale = new Vector3( Mathf.Max(0.1f, maxBounds.x - minBounds.x) * 1.15f, Mathf.Max(0.1f, maxBounds.y - minBounds.y) * 1.15f, 1f);
         // 黑暗遮罩挂在 EntityRoot 下后，使用指定局部 Z 层级覆盖全屏。
         Vector3 darknessLocalPosition = darknessEffectInstance.transform.localPosition;
         darknessLocalPosition.z = -12f;
@@ -1764,23 +2470,22 @@ public class FishManager : MonoBehaviour
 
     private void StartAuroraVisual()
     {
-        // 没有配置美术极光Prefab时不生成占位粒子，避免只出现粉色小点。
-        if (auroraEventPrefab == null)
+        if (auroraSceneEffect == null)
         {
-            Debug.LogWarning("极光祝福已触发，但未配置 auroraEventPrefab；本次不生成替代粒子特效。");
+            Debug.LogWarning("极光祝福：请绑定场景Hierarchy中的极光特效物体。");
             return;
         }
+        if (!auroraSceneEffect.scene.IsValid())
+        {
+            Debug.LogWarning("极光祝福只支持场景物体，请勿绑定Project中的预制体资源。");
+            return;
+        }
+        auroraSceneEffect.SetActive(true);
+    }
 
-        GameObject prefab = auroraEventPrefab;
-        auroraEffectInstance = LeanPool.Spawn(prefab, entityRoot);
-        if (auroraEffectInstance == null) return;
-        auroraEffectInstance.SetActive(true);
-        auroraEffectInstance.transform.position = new Vector3(
-            (minBounds.x + maxBounds.x) * 0.5f,
-            maxBounds.y - (maxBounds.y - minBounds.y) * 0.18f, ActiveFishPlaneZ);
-        Collider2D[] colliders = auroraEffectInstance.GetComponentsInChildren<Collider2D>(true);
-        for (int i = 0; i < colliders.Length; i++) colliders[i].enabled = false;
-        RestartPooledParticles(auroraEffectInstance);
+    private void StopAuroraVisual()
+    {
+        if (auroraSceneEffect != null && auroraSceneEffect.scene.IsValid()) auroraSceneEffect.SetActive(false);
     }
 
     private void RestartPooledParticles(GameObject visual)
@@ -1807,40 +2512,7 @@ public class FishManager : MonoBehaviour
 
     private GameObject GetVortexPrefabSource()
     {
-        if (vortexEventPrefab != null) return vortexEventPrefab;
-        return GetOrCreateFallbackVortexPrefab();
-    }
-
-    private GameObject GetOrCreateFallbackVortexPrefab()
-    {
-        if (fallbackVortexPrefab != null) return fallbackVortexPrefab;
-
-        // 没有提供可见Prefab时，创建静态占位图形；不额外旋转，由正式特效自行表现旋转。
-        generatedVortexTexture = new Texture2D(8, 8, TextureFormat.RGBA32, false);
-        Color[] colors = new Color[64];
-        for (int y = 0; y < 8; y++)
-        {
-            for (int x = 0; x < 8; x++)
-            {
-                float px = (x - 3.5f) / 3.5f;
-                float py = (y - 3.5f) / 3.5f;
-                float radius = Mathf.Sqrt(px * px + py * py);
-                colors[y * 8 + x] = new Color(0.24f, 0.85f, 1f,
-                    Mathf.Clamp01((0.95f - radius) * 1.7f));
-            }
-        }
-        generatedVortexTexture.SetPixels(colors);
-        generatedVortexTexture.Apply();
-        generatedVortexSprite = Sprite.Create(generatedVortexTexture, new Rect(0, 0, 8, 8),
-            new Vector2(0.5f, 0.5f), 8f);
-
-        fallbackVortexPrefab = new GameObject("VortexFallback_RuntimePrefab");
-        fallbackVortexPrefab.transform.position = new Vector3(99999f, 99999f, 99999f);
-        SpriteRenderer renderer = fallbackVortexPrefab.AddComponent<SpriteRenderer>();
-        renderer.sprite = generatedVortexSprite;
-        renderer.sortingOrder = 100;
-        fallbackVortexPrefab.SetActive(false);
-        return fallbackVortexPrefab;
+        return GetItemEffectPrefab(4);
     }
 
     private void EnsureVortexEventRenderersEnabled(GameObject visual)
@@ -1882,6 +2554,7 @@ public class FishManager : MonoBehaviour
 
     private bool SpawnVortexEvent()
     {
+        if (!HasGameplayParticipants) return false;
         int maxCount = Mathf.Max(1, maxActiveVortices);
         if (vortices.Count >= maxCount)
         {
@@ -1900,7 +2573,7 @@ public class FishManager : MonoBehaviour
         GameObject prefab = GetVortexPrefabSource();
         if (prefab == null)
         {
-            Debug.LogError("[FishManager] 漩涡Prefab和备用Prefab都创建失败，无法生成漩涡。");
+            Debug.LogError("[FishManager] ItemEffs[4] 未配置，无法生成漩涡。");
             return false;
         }
 
@@ -1909,22 +2582,6 @@ public class FishManager : MonoBehaviour
         {
             Debug.LogError("[FishManager] LeanPool.Spawn返回空对象，Prefab=" + prefab.name + "。请确认该对象是有效Prefab且LeanPool可正常使用。");
             return false;
-        }
-
-        // 如果拖入的Prefab只是空容器、没有任何可渲染内容，则回退到可见占位漩涡，避免事件完全看不见。
-        Renderer[] prefabRenderers = visual.GetComponentsInChildren<Renderer>(true);
-        ParticleSystem[] prefabParticles = visual.GetComponentsInChildren<ParticleSystem>(true);
-        if (prefabRenderers.Length == 0 && prefabParticles.Length == 0 && vortexEventPrefab != null)
-        {
-            Debug.LogWarning("[FishManager] 已指定的漩涡Prefab没有Renderer/ParticleSystem，临时改用可见占位漩涡。Prefab=" + prefab.name);
-            LeanPool.Despawn(visual);
-            prefab = GetOrCreateFallbackVortexPrefab();
-            visual = LeanPool.Spawn(prefab, entityRoot);
-            if (visual == null)
-            {
-                Debug.LogError("[FishManager] 备用漩涡生成失败。");
-                return false;
-            }
         }
 
         VortexState state = new VortexState();
@@ -1936,30 +2593,17 @@ public class FishManager : MonoBehaviour
         float minLifetime = Mathf.Max(0.5f, Mathf.Min(vortexLifetimeMin, vortexLifetimeMax));
         float maxLifetime = Mathf.Max(minLifetime, Mathf.Max(vortexLifetimeMin, vortexLifetimeMax));
         state.expiresAt = Time.time + Random.Range(minLifetime, maxLifetime);
-        state.nextTurnTime = Time.time + Random.Range(
-            Mathf.Max(0.2f, Mathf.Min(vortexTurnIntervalMin, vortexTurnIntervalMax)),
-            Mathf.Max(0.2f, Mathf.Max(vortexTurnIntervalMin, vortexTurnIntervalMax)));
+        state.nextTurnTime = Time.time + Random.Range( Mathf.Max(0.2f, Mathf.Min(vortexTurnIntervalMin, vortexTurnIntervalMax)), Mathf.Max(0.2f, Mathf.Max(vortexTurnIntervalMin, vortexTurnIntervalMax)));
         state.visual = visual;
 
         visual.SetActive(true);
         visual.transform.position = new Vector3(position.x, position.y, ActiveFishPlaneZ);
         visual.transform.rotation = prefab.transform.rotation;
-        if (prefab == fallbackVortexPrefab)
-        {
-            visual.transform.localScale = Vector3.one * Mathf.Max(0.1f, vortexVisualDiameter);
-        }
-        else
-        {
-            Vector3 prefabScale = prefab.transform.localScale;
-            // 2D特效的Z缩放若为0，会把部分3D粒子/网格特效压扁；只修正实例，不改Prefab资源。
-            if (Mathf.Abs(prefabScale.x) < 0.001f) prefabScale.x = 1f;
-            if (Mathf.Abs(prefabScale.y) < 0.001f) prefabScale.y = 1f;
-            if (Mathf.Abs(prefabScale.z) < 0.001f) prefabScale.z = 1f;
-            visual.transform.localScale = prefabScale * Mathf.Max(0.1f, vortexEventScaleMultiplier);
-        }
+        Vector3 prefabScale = GetSafeVortexScale(prefab.transform.localScale);
+        visual.transform.localScale = prefabScale * Mathf.Max(0.1f, vortexEventScaleMultiplier);
 
         // 漩涡事件不参与道具拾取；即使复用道具Prefab也关闭其所有碰撞体。
-        Collider2D[] colliders = visual.GetComponentsInChildren<Collider2D>(true);
+        Collider[] colliders = visual.GetComponentsInChildren<Collider>(true);
         for (int i = 0; i < colliders.Length; i++)
             if (colliders[i] != null) colliders[i].enabled = false;
 
@@ -1980,12 +2624,7 @@ public class FishManager : MonoBehaviour
             Debug.LogWarning("[FishManager] 漩涡事件复用了带ItemBase的道具Prefab；碰撞已关闭。如果视觉正常可忽略此提示。");
 
         vortices.Add(state);
-        Debug.Log("[FishManager] 漩涡生成成功：实例=" + visual.name +
-            "，位置=" + position.ToString() +
-            "，渲染器=" + visual.GetComponentsInChildren<Renderer>(true).Length +
-            "，粒子系统=" + particleSystems.Length +
-            "，缩放=" + visual.transform.localScale.ToString() +
-            "，剩余时间=" + (state.expiresAt - Time.time).ToString("F1") + "秒");
+        Debug.Log("[FishManager] 漩涡生成成功：实例=" + visual.name + "，位置=" + position.ToString() + "，渲染器=" + visual.GetComponentsInChildren<Renderer>(true).Length + "，粒子系统=" + particleSystems.Length + "，缩放=" + visual.transform.localScale.ToString() + "，剩余时间=" + (state.expiresAt - Time.time).ToString("F1") + "秒");
         return true;
     }
 
@@ -2020,11 +2659,8 @@ public class FishManager : MonoBehaviour
                 float angle = Random.Range(-85f, 85f) * Mathf.Deg2Rad;
                 float sine = Mathf.Sin(angle);
                 float cosine = Mathf.Cos(angle);
-                state.direction = new Vector2(state.direction.x * cosine - state.direction.y * sine,
-                    state.direction.x * sine + state.direction.y * cosine).normalized;
-                state.nextTurnTime = Time.time + Random.Range(
-                    Mathf.Max(0.2f, Mathf.Min(vortexTurnIntervalMin, vortexTurnIntervalMax)),
-                    Mathf.Max(0.2f, Mathf.Max(vortexTurnIntervalMin, vortexTurnIntervalMax)));
+                state.direction = new Vector2(state.direction.x * cosine - state.direction.y * sine, state.direction.x * sine + state.direction.y * cosine).normalized;
+                state.nextTurnTime = Time.time + Random.Range( Mathf.Max(0.2f, Mathf.Min(vortexTurnIntervalMin, vortexTurnIntervalMax)), Mathf.Max(0.2f, Mathf.Max(vortexTurnIntervalMin, vortexTurnIntervalMax)));
             }
 
             Vector2 next = state.position + state.direction * Mathf.Max(0f, vortexMoveSpeed) * Time.fixedDeltaTime;
@@ -2092,39 +2728,70 @@ public class FishManager : MonoBehaviour
     // 运行时调参面板由FishManagerRuntimeConfig独立组件绘制和保存；这里仅提供状态/动作接口。
     public string GetRuntimeStatusText()
     {
-        int remaining = Mathf.CeilToInt(Mathf.Max(0f,
-            (activeEventType == 0 ? nextEventTime : activeEventEndTime) - Time.time));
-        return "当前：" + GetEventName(activeEventType) + " | 下一次：" + GetEventName(nextSpecialEventType) +
-            " | 倒计时：" + remaining + "秒 | NPC：" + activeNpcFish.Count + "/" + GetDesiredNpcCount() +
-            " | 非玩家速度：x" + NonPlayerEventSpeedMultiplier.ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
+        if (!HasGameplayParticipants) return "沉浸展示中 | NPC：" + activeNpcFish.Count + " | 无特殊鱼、道具和事件";
+        int remaining = Mathf.CeilToInt(Mathf.Max(0f, (activeEventType == 0 ? nextEventTime : activeEventEndTime) - Time.time));
+        return "当前：" + GetEventName(activeEventType) + " | 下一次：" + GetEventName(nextSpecialEventType) + " | 倒计时：" + remaining + "秒 | NPC：" + activeNpcFish.Count + " | 非玩家速度：x" + NonPlayerEventSpeedMultiplier.ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
     }
 
     public void RequestRuntimeNextEvent()
     {
+        if (!HasGameplayParticipants) return;
         if (activeEventType != 0) EndSpecialEvent();
         nextEventTime = Time.time;
     }
 
+    private bool HaveNpcSchoolSettingsChanged()
+    {
+        return cachedNpcSchoolSettingsHash != GetNpcSchoolSettingsHash();
+    }
+
     public void NotifyRuntimeConfigApplied()
     {
-        globalFishScale = Mathf.Clamp(globalFishScale, 0.5f, 1f);
-        ApplyGlobalFishScaleToActiveFish();
+        npcSchoolsDirty = npcSchoolsDirty || HaveNpcSchoolSettingsChanged();
+        playerDeathLevelLoss = Mathf.Max(0, playerDeathLevelLoss);
+        npcFishScale = Mathf.Clamp(npcFishScale, 0f, 2f);
+        playerFishScale = Mathf.Clamp(playerFishScale, 0f, 2f);
+        lightningFishScale = Mathf.Clamp(lightningFishScale, 0f, 2f);
+        giantFishScale = Mathf.Clamp(giantFishScale, 0f, 2f);
+        sharkFishScale = Mathf.Clamp(sharkFishScale, 0f, 2f);
+        ApplyFishSizesToActiveFish();
         if (mainCamera != null) CalculateScreenBounds();
         nextNpcPopulationCheck = Mathf.Min(nextNpcPopulationCheck, Time.time + 0.1f);
         nextItemSpawnTime = Mathf.Min(nextItemSpawnTime, Time.time + 0.1f);
         if (!hasStartedSpecialEvent) nextSpecialEventType = Mathf.Clamp(firstSpecialEventType, 1, 3);
     }
 
-    /// <summary>
-    /// 设置全场鱼的统一尺寸倍率。F5滑块调用此方法后，场上所有鱼会立即缩放。
-    /// </summary>
-    public void SetGlobalFishScale(float value)
+    public static bool IsFishSizeParameter(string fieldName)
     {
-        globalFishScale = Mathf.Clamp(value, 0.5f, 1f);
-        ApplyGlobalFishScaleToActiveFish();
+        return fieldName == nameof(npcFishScale) || fieldName == nameof(playerFishScale) || fieldName == nameof(lightningFishScale) || fieldName == nameof(giantFishScale) || fieldName == nameof(sharkFishScale);
     }
 
-    private void ApplyGlobalFishScaleToActiveFish()
+    public float GetFishSizeScale(FishCore fish)
+    {
+        if (fish == null) return 1f;
+        if (fish.isPlayer) return Mathf.Clamp(playerFishScale, 0f, 2f);
+        if (fish.specialFishType == LightningFishType) return Mathf.Clamp(lightningFishScale, 0f, 2f);
+        if (fish.specialFishType == GiantFishType) return Mathf.Clamp(giantFishScale, 0f, 2f);
+        if (fish.specialFishType == SharkFishType) return Mathf.Clamp(sharkFishScale, 0f, 2f);
+        return Mathf.Clamp(npcFishScale, 0f, 2f);
+    }
+
+    public void SetFishSizeParameter(string fieldName, float value)
+    {
+        float scale = Mathf.Clamp(value, 0f, 2f);
+        switch (fieldName)
+        {
+            case nameof(npcFishScale): npcFishScale = scale; break;
+            case nameof(playerFishScale): playerFishScale = scale; break;
+            case nameof(lightningFishScale): lightningFishScale = scale; break;
+            case nameof(giantFishScale): giantFishScale = scale; break;
+            case nameof(sharkFishScale): sharkFishScale = scale; break;
+            default: return;
+        }
+        ApplyFishSizesToActiveFish();
+    }
+
+    private void ApplyFishSizesToActiveFish()
     {
         for (int i = allActiveFish.Count - 1; i >= 0; i--)
         {
@@ -2134,8 +2801,7 @@ public class FishManager : MonoBehaviour
                 allActiveFish.RemoveAt(i);
                 continue;
             }
-
-            fish.ApplyGlobalSizeMultiplier(globalFishScale);
+            fish.ApplyGlobalSizeMultiplier(GetFishSizeScale(fish));
         }
     }
 
@@ -2151,6 +2817,9 @@ public class FishManager : MonoBehaviour
 
     private void OnDestroy()
     {
+        ClearFishItemEffects();
+        for (int i = 0; i < pendingUpgradeEffectDespawn.Count; i++) ReturnPooledEventVisual(pendingUpgradeEffectDespawn[i]);
+        pendingUpgradeEffectDespawn.Clear();
         if (Instance == this) Instance = null;
 
         for (int i = vortices.Count - 1; i >= 0; i--) DespawnVortexEvent(vortices[i]);
@@ -2165,17 +2834,22 @@ public class FishManager : MonoBehaviour
         activeSlowFields.Clear();
 
         StopMadnessDarkness();
-        if (auroraEffectInstance != null) ReturnPooledEventVisual(auroraEffectInstance);
-        if (fallbackVortexPrefab != null) Destroy(fallbackVortexPrefab);
-        if (generatedVortexSprite != null) Destroy(generatedVortexSprite);
-        if (generatedVortexTexture != null) Destroy(generatedVortexTexture);
+        StopAuroraVisual();
         if (generatedOverlayPrefab != null) Destroy(generatedOverlayPrefab);
         if (generatedOverlaySprite != null) Destroy(generatedOverlaySprite);
         if (generatedOverlayTexture != null) Destroy(generatedOverlayTexture);
     }
 
-    private void OnEnable() { MyMqtt.MainThreadMessageReceived += OnMqttMainThreadMessage; }
-    private void OnDisable() { MyMqtt.MainThreadMessageReceived -= OnMqttMainThreadMessage; }
+    private void OnEnable()
+    {
+        MyMqtt.MainThreadMessageReceived += OnMqttMainThreadMessage;
+        if (activeEventType == 2 && HasGameplayParticipants && Time.time < activeEventEndTime) StartAuroraVisual();
+    }
+    private void OnDisable()
+    {
+        MyMqtt.MainThreadMessageReceived -= OnMqttMainThreadMessage;
+        StopAuroraVisual();
+    }
 
     private void OnMqttMainThreadMessage(MQTTMsg msg)
     {
@@ -2240,6 +2914,8 @@ public class FishManager : MonoBehaviour
         }
 
         pendingRemoteRespawns.Remove(command.playerId);
+        respawnTickets.Remove(command.playerId);
+        playerRespawnPositions.Remove(command.playerId);
         if (remotePlayerFish.TryGetValue(command.playerId, out FishCore existing))
         {
             if (existing != null && existing.gameObject.activeInHierarchy)
@@ -2259,8 +2935,9 @@ public class FishManager : MonoBehaviour
 
         Vector2 center = (minBounds + maxBounds) * 0.5f;
         string nickName = string.IsNullOrEmpty(command.nickName) ? "玩家" : command.nickName;
-        SpawnFish(PlayerFish[0], center, 1, true, command.playerId, nickName);
-        SpawnInitialEntities();
+        FishCore player = SpawnFish(PlayerFish[0], center, 1, true, command.playerId, nickName);
+        if (player == null) return;
+        SpawnNpcPreyForEnteringPlayer(player);
         Debug.Log("玩家进场：" + nickName + "，playerId=" + command.playerId);
     }
 
@@ -2272,12 +2949,15 @@ public class FishManager : MonoBehaviour
             return;
         }
 
+        respawnTickets.Remove(command.playerId);
+        playerRespawnPositions.Remove(command.playerId);
         if (!remotePlayerFish.TryGetValue(command.playerId, out FishCore fish))
         {
             if (pendingRemoteRespawns.Remove(command.playerId))
                 Debug.Log("已取消离场玩家的待执行复活，playerId=" + command.playerId);
             else
                 Debug.LogWarning("收到离场消息，但找不到玩家 playerId=" + command.playerId);
+            UpdateParticipationState();
             return;
         }
 
@@ -2285,10 +2965,9 @@ public class FishManager : MonoBehaviour
         if (fish != null && fish.gameObject.activeInHierarchy)
         {
             fish.isDead = true; // 离场不触发死亡复活流程
-            ReleaseEquippedVorticesForOwner(fish);
-            fish.PrepareUpgradeEffectForDespawn();
-            LeanPool.Despawn(fish.gameObject);
+            DespawnManagedFish(fish);
         }
+        UpdateParticipationState();
         Debug.Log("玩家离场：playerId=" + command.playerId);
     }
 
@@ -2321,8 +3000,7 @@ public class FishManager : MonoBehaviour
                 fish.SetBoosting(command.pressed);
                 fish.MarkInitialMqttControlReceived();
             }
-            else
-                remotePlayerFish.Remove(command.playerId);
+            else remotePlayerFish.Remove(command.playerId);
         }
         else
         {

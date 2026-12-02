@@ -34,7 +34,7 @@ public class FishManagerRuntimeConfig : MonoBehaviour
     private GUIStyle inputStyle;
     private GUIStyle toggleStyle;
     private GUIStyle rowStyle;
-    private readonly string[] categories = { "全部", "事件", "NPC/特殊鱼", "道具", "漩涡", "玩家/移动", "边界/相机", "资源" };
+    private readonly string[] categories = { "全部", "鱼大小", "事件", "NPC/特殊鱼", "道具", "漩涡", "玩家/移动", "边界/相机", "资源" };
 
     public void Initialize(FishManager target)
     {
@@ -81,8 +81,7 @@ public class FishManagerRuntimeConfig : MonoBehaviour
 
     private static bool IsEditableType(Type type)
     {
-        return type == typeof(float) || type == typeof(int) || type == typeof(bool) ||
-            type == typeof(KeyCode) || type == typeof(Vector3);
+        return type == typeof(float) || type == typeof(int) || type == typeof(bool) || type == typeof(KeyCode) || type == typeof(Vector3);
     }
 
     private static string GetFieldDescription(FieldInfo field)
@@ -138,8 +137,7 @@ public class FishManagerRuntimeConfig : MonoBehaviour
 
     private static bool TryParseFloat(string source, out float value)
     {
-        bool parsed = float.TryParse(source, NumberStyles.Float, CultureInfo.InvariantCulture, out value) ||
-            float.TryParse(source, NumberStyles.Float, CultureInfo.CurrentCulture, out value);
+        bool parsed = float.TryParse(source, NumberStyles.Float, CultureInfo.InvariantCulture, out value) || float.TryParse(source, NumberStyles.Float, CultureInfo.CurrentCulture, out value);
         return parsed && !float.IsNaN(value) && !float.IsInfinity(value);
     }
 
@@ -190,9 +188,7 @@ public class FishManagerRuntimeConfig : MonoBehaviour
             JObject vector = token as JObject;
             if (vector == null) return false;
             float x, y, z;
-            if (!TryParseFloat(vector["x"] != null ? vector["x"].ToString() : "", out x) ||
-                !TryParseFloat(vector["y"] != null ? vector["y"].ToString() : "", out y) ||
-                !TryParseFloat(vector["z"] != null ? vector["z"].ToString() : "", out z)) return false;
+            if (!TryParseFloat(vector["x"] != null ? vector["x"].ToString() : "", out x) || !TryParseFloat(vector["y"] != null ? vector["y"].ToString() : "", out y) || !TryParseFloat(vector["z"] != null ? vector["z"].ToString() : "", out z)) return false;
             value = new Vector3(x, y, z);
             return true;
         }
@@ -260,7 +256,7 @@ public class FishManagerRuntimeConfig : MonoBehaviour
                 parameters.Add(parameter);
             }
             JObject document = new JObject();
-            document["version"] = 1;
+            document["version"] = 3;
             document["note"] = "文件扩展名为.txt，内容仍是JSON；修改value即可。Prefab、数组、Transform、Camera引用只在Inspector绑定。";
             document["parameters"] = parameters;
             string path = GetConfigPath();
@@ -278,6 +274,40 @@ public class FishManagerRuntimeConfig : MonoBehaviour
         }
     }
 
+    private static void MigrateLegacyConfig(JObject document, JArray entries)
+    {
+        int version;
+        if (!int.TryParse(document["version"] != null ? document["version"].ToString() : "1", out version)) version = 1;
+        if (version >= 3) return;
+        foreach (JToken entry in entries)
+        {
+            if (!(entry is JObject) || entry["name"] == null || entry["name"].ToString() != nameof(FishManager.npcTurnSpeed) || entry["value"] == null) continue;
+            if (TryParseFloat(entry["value"].ToString(), out float turnSpeed)) entry["value"] = FishManager.RestoreNpcTurnSpeed(turnSpeed);
+        }
+        if (version >= 2) return;
+        Dictionary<string, JToken> values = new Dictionary<string, JToken>();
+        foreach (JToken entry in entries)
+        {
+            if (!(entry is JObject) || entry["name"] == null) continue;
+            string name = entry["name"].ToString();
+            values[name] = entry["value"];
+            int oldCount;
+            if (name == nameof(FishManager.initialNpcCount) && int.TryParse(entry["value"] != null ? entry["value"].ToString() : "", out oldCount) && oldCount == 20) entry["value"] = 35;
+        }
+        JToken legacyScale;
+        float scale;
+        if (!values.TryGetValue("globalFishScale", out legacyScale) || legacyScale == null || !TryParseFloat(legacyScale.ToString(), out scale)) return;
+        string[] scaleNames = { nameof(FishManager.npcFishScale), nameof(FishManager.playerFishScale), nameof(FishManager.lightningFishScale), nameof(FishManager.giantFishScale), nameof(FishManager.sharkFishScale) };
+        for (int i = 0; i < scaleNames.Length; i++)
+        {
+            if (values.ContainsKey(scaleNames[i])) continue;
+            JObject entry = new JObject();
+            entry["name"] = scaleNames[i];
+            entry["value"] = Mathf.Clamp(scale, 0f, 2f);
+            entries.Add(entry);
+        }
+    }
+
     private bool LoadConfigFromPath(string path)
     {
         try
@@ -285,6 +315,7 @@ public class FishManagerRuntimeConfig : MonoBehaviour
             JObject document = JObject.Parse(File.ReadAllText(path, Encoding.UTF8));
             JArray entries = document["parameters"] as JArray;
             if (entries == null) throw new Exception("JSON缺少parameters数组");
+            MigrateLegacyConfig(document, entries);
             InitializeConfigFields();
             Dictionary<string, FieldInfo> lookup = new Dictionary<string, FieldInfo>();
             for (int i = 0; i < configFields.Length; i++)
@@ -482,26 +513,24 @@ public class FishManagerRuntimeConfig : MonoBehaviour
         Type type = field.FieldType;
         float safeWidth = Mathf.Max(90f, availableWidth);
 
-        // 全局鱼大小使用0.5~1.0滑块，拖动时立即更新所有现存鱼，不必点击“应用修改”。
-        if (type == typeof(float) && field.Name == "globalFishScale")
+        // 五类鱼使用独立滑块，拖动时立即更新该类型；无需点击“应用修改”。
+        if (type == typeof(float) && FishManager.IsFishSizeParameter(field.Name))
         {
-            float before = Mathf.Clamp(manager.globalFishScale, 0.5f, 1f);
+            float before = Mathf.Clamp((float)field.GetValue(manager), 0f, 2f);
             GUILayout.BeginHorizontal();
             GUILayout.Label("实时大小", keyStyle, GUILayout.Width(62f));
-            float after = GUILayout.HorizontalSlider(before, 0.5f, 1f,
-                GUILayout.ExpandWidth(true), GUILayout.MinWidth(100f));
-            GUILayout.Label(after.ToString("F2", CultureInfo.InvariantCulture), keyStyle,
-                GUILayout.Width(52f));
+            float after = GUILayout.HorizontalSlider(before, 0f, 2f, GUILayout.ExpandWidth(true), GUILayout.MinWidth(100f));
+            GUILayout.Label(after.ToString("F2", CultureInfo.InvariantCulture), keyStyle, GUILayout.Width(52f));
             GUILayout.EndHorizontal();
 
             if (!Mathf.Approximately(after, before))
             {
-                manager.SetGlobalFishScale(after);
-                string formatted = FormatFloat(manager.globalFishScale);
+                manager.SetFishSizeParameter(field.Name, after);
+                string formatted = FormatFloat((float)field.GetValue(manager));
                 editText[field.Name] = formatted;
                 originalText[field.Name] = formatted;
                 dirtyFields.Remove(field.Name);
-                statusText = "全场鱼大小已实时调整为 " + formatted + "；点击“应用并保存TXT”可保存设置。";
+                statusText = GetFieldDescription(field) + " 已实时调整为 " + formatted + "；点击“应用并保存TXT”可保存设置。";
             }
             return;
         }
@@ -509,8 +538,7 @@ public class FishManagerRuntimeConfig : MonoBehaviour
         if (type == typeof(bool))
         {
             bool before = boolDraft.ContainsKey(field.Name) ? boolDraft[field.Name] : (bool)field.GetValue(manager);
-            bool after = GUILayout.Toggle(before, before ? "开启" : "关闭", toggleStyle,
-                GUILayout.Width(Mathf.Min(130f, safeWidth)), GUILayout.MinHeight(27f));
+            bool after = GUILayout.Toggle(before, before ? "开启" : "关闭", toggleStyle, GUILayout.Width(Mathf.Min(130f, safeWidth)), GUILayout.MinHeight(27f));
             if (after != before)
             {
                 boolDraft[field.Name] = after;
@@ -603,15 +631,18 @@ public class FishManagerRuntimeConfig : MonoBehaviour
     private bool MatchesCategory(FieldInfo field)
     {
         if (selectedCategory == 0) return true;
+        string category = categories[Mathf.Clamp(selectedCategory, 0, categories.Length - 1)];
+        bool sizeField = FishManager.IsFishSizeParameter(field.Name);
+        if (category == "鱼大小") return sizeField;
+        if (sizeField) return false;
         string lower = field.Name.ToLowerInvariant();
-        if (selectedCategory == 7) return !IsEditableType(field.FieldType);
-        if (selectedCategory == 1) return lower.Contains("event") || lower.Contains("madness") ||
-            lower.Contains("aurora") || lower.Contains("darkness") || lower.Contains("refreshmultiplier") || lower == "firstspecialeventtype";
-        if (selectedCategory == 2) return lower.Contains("npc") || lower.Contains("specialfish") || lower.Contains("shark") || lower.Contains("lightning") || lower.Contains("giant");
-        if (selectedCategory == 3) return lower.Contains("item") || lower.Contains("shield");
-        if (selectedCategory == 4) return lower.Contains("vortex");
-        if (selectedCategory == 5) return lower.Contains("player") || lower.Contains("boost") || lower.Contains("levelspeed") || lower.Contains("globalbasespeed") || lower.Contains("globalfishscale") || lower.Contains("keyboard");
-        if (selectedCategory == 6) return lower.Contains("boundary") || lower.Contains("bounds") || lower.Contains("camera") || lower.Contains("fishplane") || lower.Contains("root") || lower.Contains("padding") || lower.Contains("debugpanelscale");
+        if (category == "资源") return !IsEditableType(field.FieldType);
+        if (category == "事件") return lower.Contains("event") || lower.Contains("madness") || lower.Contains("aurora") || lower.Contains("darkness") || lower.Contains("refreshmultiplier") || lower == "firstspecialeventtype";
+        if (category == "NPC/特殊鱼") return lower.Contains("npc") || lower.Contains("specialfish") || lower.Contains("shark") || lower.Contains("lightning") || lower.Contains("giant");
+        if (category == "道具") return lower.Contains("item") || lower.Contains("shield");
+        if (category == "漩涡") return lower.Contains("vortex");
+        if (category == "玩家/移动") return lower.Contains("player") || lower.Contains("boost") || lower.Contains("levelspeed") || lower.Contains("globalbasespeed") || lower.Contains("keyboard");
+        if (category == "边界/相机") return lower.Contains("boundary") || lower.Contains("bounds") || lower.Contains("camera") || lower.Contains("fishplane") || lower.Contains("root") || lower.Contains("padding") || lower.Contains("debugpanelscale");
         return true;
     }
 
@@ -672,6 +703,7 @@ public class FishManagerRuntimeConfig : MonoBehaviour
         // 分类按钮拆成两行，每行最多4个，确保长标签有足够空间。
         DrawCategoryRow(0, 4);
         DrawCategoryRow(4, 4);
+        DrawCategoryRow(8, 1);
 
         scrollPosition = GUILayout.BeginScrollView(scrollPosition, GUILayout.ExpandHeight(true));
         for (int i = 0; i < configFields.Length; i++)
@@ -679,9 +711,7 @@ public class FishManagerRuntimeConfig : MonoBehaviour
             FieldInfo field = configFields[i];
             string description = GetFieldDescription(field);
             if (!MatchesCategory(field)) continue;
-            if (!string.IsNullOrEmpty(searchText) &&
-                field.Name.IndexOf(searchText, StringComparison.OrdinalIgnoreCase) < 0 &&
-                description.IndexOf(searchText, StringComparison.OrdinalIgnoreCase) < 0) continue;
+            if (!string.IsNullOrEmpty(searchText) && field.Name.IndexOf(searchText, StringComparison.OrdinalIgnoreCase) < 0 && description.IndexOf(searchText, StringComparison.OrdinalIgnoreCase) < 0) continue;
             DrawConfigField(field);
         }
         GUILayout.EndScrollView();

@@ -1,4 +1,4 @@
-﻿using UnityEngine;
+using UnityEngine;
 using Lean.Pool;
 
 // 保留旧版Prefab序列化中的枚举数值；漩涡重新加入，但放在Items数组的第5个槽位。
@@ -19,10 +19,10 @@ public class ItemBase : MonoBehaviour
     [Header("尖刺护盾的无敌和接触扣分持续时间，秒")]
     [Min(0f)] public float shieldDuration = 10f;
 
-    [Header("未能取得鱼身体Sprite尺寸时，漩涡吸附半径使用的后备值")]
+    [Header("未能取得鱼身体模型尺寸时，漩涡吸附半径使用的后备值")]
     [Min(0.1f)] public float vortexRadius = 2f;
-    [Header("漩涡道具装备到鱼身上时的局部缩放，默认(0.4,0.4,0)")]
-    public Vector3 equippedVortexLocalScale = new Vector3(0.4f, 0.4f, 0f);
+    [Header("漩涡道具装备到鱼身上时的局部缩放，默认(0.4,0.4,0.4)")]
+    public Vector3 equippedVortexLocalScale = new Vector3(0.4f, 0.4f, 0.4f);
     [Header("漩涡道具存在和吸附鱼的时间，秒")]
     [Min(0.1f)] public float vortexDuration = 10f;
 
@@ -39,16 +39,17 @@ public class ItemBase : MonoBehaviour
 
     private Vector3 originalLocalScale;
     private Quaternion originalLocalRotation;
-    private Collider2D[] itemColliders;
+    private Collider[] itemColliders;
     private bool[] originalColliderEnabled;
-    private Rigidbody2D[] itemRigidbodies;
-    private bool[] originalRigidbodySimulated;
+    private Rigidbody[] itemRigidbodies;
+    private bool[] originalRigidbodyDetectCollisions;
     private Renderer[] itemRenderers;
     private int[] originalSortingLayerIds;
     private int[] originalSortingOrders;
     private ParticleSystem[] itemParticleSystems;
     private ParticleSystemSimulationSpace[] originalParticleSimulationSpaces;
     private bool isEquippedVortex;
+    private bool consumed;
 
     public bool IsEquippedVortex { get { return isEquippedVortex; } }
 
@@ -57,15 +58,15 @@ public class ItemBase : MonoBehaviour
         // 记录道具在Prefab中的样子，供LeanPool下一次刷新时恢复。
         originalLocalScale = transform.localScale;
         originalLocalRotation = transform.localRotation;
-        itemColliders = GetComponentsInChildren<Collider2D>(true);
+        itemColliders = GetComponentsInChildren<Collider>(true);
         originalColliderEnabled = new bool[itemColliders.Length];
         for (int i = 0; i < itemColliders.Length; i++)
             originalColliderEnabled[i] = itemColliders[i] != null && itemColliders[i].enabled;
 
-        itemRigidbodies = GetComponentsInChildren<Rigidbody2D>(true);
-        originalRigidbodySimulated = new bool[itemRigidbodies.Length];
+        itemRigidbodies = GetComponentsInChildren<Rigidbody>(true);
+        originalRigidbodyDetectCollisions = new bool[itemRigidbodies.Length];
         for (int i = 0; i < itemRigidbodies.Length; i++)
-            originalRigidbodySimulated[i] = itemRigidbodies[i] != null && itemRigidbodies[i].simulated;
+            originalRigidbodyDetectCollisions[i] = itemRigidbodies[i] != null && itemRigidbodies[i].detectCollisions;
 
         itemRenderers = GetComponentsInChildren<Renderer>(true);
         originalSortingLayerIds = new int[itemRenderers.Length];
@@ -87,7 +88,7 @@ public class ItemBase : MonoBehaviour
     {
         // 已装备在鱼身上的漩涡，父鱼重新激活时仍然保持触发器关闭。
         // 真正从LeanPool重新生成道具时，由FishManager.SpawnItem()
-        // 明确调用PrepareForWorldSpawn()来恢复原始Collider2D状态。
+        // 明确调用PrepareForWorldSpawn()来恢复原始Collider状态。
         if (isEquippedVortex) return;
         PrepareForWorldSpawn();
     }
@@ -95,7 +96,9 @@ public class ItemBase : MonoBehaviour
     public void PrepareForWorldSpawn()
     {
         isEquippedVortex = false;
+        consumed = false;
         transform.localScale = originalLocalScale;
+        if (Mathf.Abs(transform.localScale.z) < 0.001f) transform.localScale = new Vector3(originalLocalScale.x, originalLocalScale.y, 1f);
         transform.localRotation = originalLocalRotation;
 
         if (itemColliders != null)
@@ -107,7 +110,7 @@ public class ItemBase : MonoBehaviour
         if (itemRigidbodies != null)
         {
             for (int i = 0; i < itemRigidbodies.Length; i++)
-                if (itemRigidbodies[i] != null) itemRigidbodies[i].simulated = originalRigidbodySimulated[i];
+                if (itemRigidbodies[i] != null) itemRigidbodies[i].detectCollisions = originalRigidbodyDetectCollisions[i];
         }
 
         if (itemRenderers != null)
@@ -136,6 +139,7 @@ public class ItemBase : MonoBehaviour
         if (isEquippedVortex || type != ItemType.Vortex) return false;
 
         isEquippedVortex = true;
+        consumed = true;
         // 道具已从可拾取物变成鱼身上的漩涡，不允许自己再触发拾取。
         if (itemColliders != null)
         {
@@ -146,7 +150,7 @@ public class ItemBase : MonoBehaviour
         if (itemRigidbodies != null)
         {
             for (int i = 0; i < itemRigidbodies.Length; i++)
-                if (itemRigidbodies[i] != null) itemRigidbodies[i].simulated = false;
+                if (itemRigidbodies[i] != null) itemRigidbodies[i].detectCollisions = false;
         }
 
         // 即使原粒子使用World模拟空间，装备期间也改成Local，
@@ -166,29 +170,34 @@ public class ItemBase : MonoBehaviour
 
     public void UseItem(FishCore fish)
     {
-        if (fish == null || fish.isDead || isEquippedVortex) return;
+        if (fish == null || !fish.isPlayer || fish.isDead || isEquippedVortex || consumed || !gameObject.activeInHierarchy) return;
+        if (FishManager.Instance == null || !FishManager.Instance.HasGameplayParticipants) return;
 
+        if (type != ItemType.Vortex) consumed = true;
         switch (type)
         {
             case ItemType.SpikeShield:
                 fish.ApplyShield(shieldDuration);
+                FishManager.Instance.ShowFishItemEffect(fish, 0, shieldDuration);
                 break;
             case ItemType.Vortex:
-                // 直接把刚拾取的道具本体挂到鱼下面；不能先回收道具，再生成另一份特效。
-                if (FishManager.Instance != null &&
-                    FishManager.Instance.EquipVortexItem(fish, this, vortexDuration, vortexRadius))
+                // 装备 ItemEffs[4] 的专用特效，成功后由管理器回收拾取物本体。
+                if (FishManager.Instance != null && FishManager.Instance.EquipVortexItem(fish, this, vortexDuration, vortexRadius))
                     return;
                 // 装备失败时仍留在原位置，不消耗道具。
                 return;
             case ItemType.HuntingOrder:
                 fish.ApplyHuntingOrder(huntingDuration);
+                FishManager.Instance.ShowFishItemEffect(fish, 1, huntingDuration);
                 break;
             case ItemType.SlowTime:
                 if (FishManager.Instance != null)
                     FishManager.Instance.ApplySlowTime(fish, 0.6f, slowDuration, slowRadius);
+                FishManager.Instance.ShowFishItemEffect(fish, 2, slowDuration);
                 break;
             case ItemType.Invisibility:
                 fish.ApplyInvisibility(invisibilityDuration);
+                FishManager.Instance.ShowFishItemEffect(fish, 3, invisibilityDuration);
                 break;
             default:
                 Debug.LogWarning("尚未支持的道具类型：" + type);

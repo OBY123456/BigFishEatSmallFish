@@ -1,186 +1,293 @@
-﻿using UnityEngine;
+using UnityEngine;
 using TMPro;
 
 public class FishVisuals : MonoBehaviour
 {
-    [Header("鱼身体的SpriteRenderer；留空时自动在子物体查找")]
-    public SpriteRenderer spriteRenderer;
-    [Header("用于实现左右转身倾斜的美术子节点；不旋转物理根节点")]
+    [Header("鱼身体的 MeshRenderer 或 SkinnedMeshRenderer；留空时自动查找")]
+    public Renderer bodyRenderer;
+    [Header("用于转向和吞噬动画的模型容器，必须是物理根节点的子物体")]
     public Transform visualTransform;
-    [Header("鱼游泳动画Animator；留空时自动查找")]
+    [Header("鱼的游泳动画 Animator；关闭 Apply Root Motion")]
     public Animator animator;
-    [Header("鱼头旁边的3D TextMeshPro文本；留空时自动查找")]
+    [Header("鱼上方的 3D TextMeshPro 文本")]
     public TextMeshPro levelText;
-
-    [Header("原始Sprite不翻转时是否头朝右")]
+    [Header("模型在预制体初始姿态下是否头朝世界右侧")]
     public bool facesRightByDefault = true;
-    [Header("鱼游动时视觉倾斜的最大角度")]
+    [Header("上下游动时模型的最大倾斜角")]
     [Range(0f, 85f)] public float maxTiltAngle = 30f;
-    [Header("鱼转身时的平滑速度，数值越大越快")]
-    public float turnLerpSpeed = 8f;
-
-    [Header("开启后根据SpriteRenderer.flipX镜像鱼头文字偏移，不改变文字本身朝向")]
+    [Header("左右转身和平滑倾斜速度，越大越快")]
+    [Min(0f)] public float turnLerpSpeed = 5f;
+    [Header("文字的左右偏移是否随鱼朝向镜像")]
     public bool mirrorLevelTextWithFish = true;
-
-    [Header("吞噬时鱼向前轻推的距离，世界视觉局部单位")]
+    [Header("文字是否始终朝向主摄像机")]
+    public bool billboardLevelText = true;
+    [Header("文字与鱼模型表面沿相机方向的最小间距")]
+    [Min(0f)] public float textSurfaceOffset = 0.1f;
+    [Header("吞噬时模型向前轻推的局部距离")]
     [Min(0f)] public float eatPunchDistance = 0.18f;
-    [Header("吞噬时鱼的放大比例，0.1表示最大放大10%")]
-    [Range(0f, 0.5f)] public float eatPunchScale = 0.10f;
-    [Header("吞噬前冲与回弹动画的总时间，单位秒")]
+    [Header("吞噬时模型放大比例")]
+    [Range(0f, 0.5f)] public float eatPunchScale = 0.1f;
+    [Header("吞噬前冲和回弹总时长，秒")]
     [Min(0.05f)] public float eatPunchDuration = 0.28f;
-    [Header("吞噬前冲阶段所占的时间比例，越小前冲越快")]
+    [Header("吞噬前冲阶段占总时长的比例")]
     [Range(0.1f, 0.9f)] public float eatPunchForwardPart = 0.32f;
-    [Header("吞噬时文字随鱼移动但不跟随放大")]
+    [Header("吞噬时保持文字大小")]
     public bool keepTextSizeDuringPunch = true;
 
+    private Renderer[] bodyRenderers;
     private Vector3 originalVisualLocalPosition;
     private Vector3 originalVisualLocalScale;
+    private Quaternion initialLocalRotation;
     private Vector3 originalTextLocalScale;
-    private bool isTextInsideVisual;
+    private Vector3 originalTextWorldScale;
+    private Vector3 textOffsetInRoot;
+    private bool textInsideVisual;
+    private bool hasTextAnchor;
+    private bool facingLeft;
+    private bool hasSwimFacing;
+    private bool useSwimFacing;
+    private float targetTilt;
+    private float currentTilt;
+    private float currentYaw;
     private bool eatPunchPlaying;
     private float eatPunchTime;
-    private Vector2 eatPunchDirection = Vector2.right;
+    private Vector3 eatPunchDirection = Vector3.right;
+    private MeshRenderer textRenderer;
+    private Camera cachedCamera;
+    private int sortingOrder;
+    private readonly System.Collections.Generic.List<OpacityState> opacityStates = new System.Collections.Generic.List<OpacityState>();
+    private static readonly int ColorId = Shader.PropertyToID("_Color");
+    private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
 
-    private Vector3 initialTextOffsetInSpriteSpace;
-    private bool initialSpriteFlipX;
-    private bool hasTextAnchor;
-    private MeshRenderer levelTextMeshRenderer;
-    private GameObject levelAppearanceRoot;
-
-    private float targetRotationZ;
-    private float currentRotationZ;
-    private bool facingLeft;
-    private Quaternion initialLocalRotation;
-
-    void Awake()
+    private sealed class OpacityState
     {
-        if (spriteRenderer == null) spriteRenderer = GetComponentInChildren<SpriteRenderer>();
-        if (visualTransform == null && spriteRenderer != null) visualTransform = spriteRenderer.transform;
-        if (animator == null && visualTransform != null) animator = visualTransform.GetComponent<Animator>();
-        if (animator == null) animator = GetComponentInChildren<Animator>();
-        if (levelText == null) levelText = GetComponentInChildren<TextMeshPro>();
+        public Renderer renderer;
+        public int materialIndex;
+        public int colorId;
+        public Color color;
+        public bool wasEmpty;
+        public MaterialPropertyBlock original;
+        public MaterialPropertyBlock working;
+    }
 
-        // 不旋转 Rigidbody2D 根节点，避免影响碰撞体和物理位置
+    private void Awake()
+    {
+        ResolveReferences();
+        CachePose();
+    }
+
+    private void ResolveReferences()
+    {
+        if (bodyRenderer == null)
+        {
+            Renderer[] candidates = visualTransform != null ? visualTransform.GetComponentsInChildren<Renderer>(true) : GetComponentsInChildren<Renderer>(true);
+            for (int i = 0; i < candidates.Length; i++)
+            {
+                Renderer candidate = candidates[i];
+                if (!(candidate is MeshRenderer) && !(candidate is SkinnedMeshRenderer)) continue;
+                if (candidate.GetComponent<TMP_Text>() != null || candidate.GetComponentInParent<ItemBase>() != null) continue;
+                bodyRenderer = candidate;
+                break;
+            }
+        }
+        if (visualTransform == null && animator != null) visualTransform = animator.transform;
+        if (visualTransform == null && bodyRenderer != null)
+        {
+            // 自动选择根节点下面的模型容器，避免只旋转蒙皮网格而没有旋转骨骼。
+            Transform candidate = bodyRenderer.transform;
+            while (candidate.parent != null && candidate.parent != transform) candidate = candidate.parent;
+            if (candidate != transform && candidate.IsChildOf(transform)) visualTransform = candidate;
+        }
         if (visualTransform == transform) visualTransform = null;
+        if (animator == null && visualTransform != null) animator = visualTransform.GetComponentInChildren<Animator>(true);
+        if (animator == null) animator = GetComponentInChildren<Animator>(true);
+        if (animator != null) animator.applyRootMotion = false;
+        if (levelText == null) levelText = GetComponentInChildren<TextMeshPro>(true);
+        RefreshBodyRenderers();
+    }
+
+    private void RefreshBodyRenderers()
+    {
+        Transform root = visualTransform != null ? visualTransform : transform;
+        Renderer[] candidates = root.GetComponentsInChildren<Renderer>(true);
+        System.Collections.Generic.List<Renderer> bodies = new System.Collections.Generic.List<Renderer>();
+        for (int i = 0; i < candidates.Length; i++)
+        {
+            Renderer candidate = candidates[i];
+            if (!(candidate is MeshRenderer) && !(candidate is SkinnedMeshRenderer)) continue;
+            if (candidate.GetComponent<TMP_Text>() != null || candidate.GetComponentInParent<ItemBase>() != null) continue;
+            bodies.Add(candidate);
+        }
+        bodyRenderers = bodies.ToArray();
+    }
+
+    private void CachePose()
+    {
         if (visualTransform != null)
         {
             initialLocalRotation = visualTransform.localRotation;
             originalVisualLocalPosition = visualTransform.localPosition;
             originalVisualLocalScale = visualTransform.localScale;
         }
-
-        if (levelText != null)
-        {
-            originalTextLocalScale = levelText.transform.localScale;
-            isTextInsideVisual = visualTransform != null && levelText.transform.IsChildOf(visualTransform);
-        }
-
-        // SpriteRenderer.flipX只镜像鱼的图片，不会自动改变文字子物体的坐标。
-        // 在Prefab原始姿态下记录文字相对于Sprite枢轴的位置，之后以固定原点做镜像，避免积累误差。
-        if (spriteRenderer != null && levelText != null)
-        {
-            initialTextOffsetInSpriteSpace = spriteRenderer.transform.InverseTransformPoint(levelText.transform.position);
-            initialSpriteFlipX = spriteRenderer.flipX;
-            levelTextMeshRenderer = levelText.GetComponent<MeshRenderer>();
-            hasTextAnchor = true;
-        }
+        hasTextAnchor = levelText != null;
+        if (!hasTextAnchor) return;
+        originalTextLocalScale = levelText.transform.localScale;
+        originalTextWorldScale = levelText.transform.lossyScale;
+        textOffsetInRoot = transform.InverseTransformPoint(levelText.transform.position);
+        textInsideVisual = visualTransform != null && levelText.transform.IsChildOf(visualTransform);
+        textRenderer = levelText.GetComponent<MeshRenderer>();
     }
 
-    void OnEnable()
+    private void OnEnable()
     {
         ResetEatPunch();
-        targetRotationZ = 0f;
-        currentRotationZ = 0f;
+        ResetOpacity();
         facingLeft = false;
-        if (spriteRenderer != null) spriteRenderer.flipX = !facesRightByDefault;
-        UpdateLevelTextHeadPosition();
+        hasSwimFacing = false;
+        useSwimFacing = false;
+        currentTilt = 0f;
+        targetTilt = 0f;
+        currentYaw = facesRightByDefault ? 0f : 180f;
+        ApplyModelRotation();
+        RefreshTextVisibility();
     }
 
-    void OnDisable()
+    private void OnDisable()
     {
         ResetEatPunch();
+        ResetOpacity();
     }
 
-    void LateUpdate()
+    private void LateUpdate()
     {
-        if (visualTransform != null)
-        {
-            float lerpFactor = 1f - Mathf.Exp(-turnLerpSpeed * Time.deltaTime);
-            currentRotationZ = Mathf.LerpAngle(currentRotationZ, targetRotationZ, lerpFactor);
-            visualTransform.localRotation = initialLocalRotation * Quaternion.Euler(0f, 0f, currentRotationZ);
-        }
-
+        float blend = 1f - Mathf.Exp(-Mathf.Max(0f, turnLerpSpeed) * Time.deltaTime);
+        float targetYaw = facingLeft == facesRightByDefault ? 180f : 0f;
+        currentYaw = Mathf.LerpAngle(currentYaw, targetYaw, blend);
+        float tilt = useSwimFacing ? targetTilt * Mathf.Cos((currentYaw - (facesRightByDefault ? 0f : 180f)) * Mathf.Deg2Rad) : targetTilt;
+        currentTilt = Mathf.LerpAngle(currentTilt, tilt, blend);
+        ApplyModelRotation();
         UpdateEatPunch();
-        UpdateLevelTextHeadPosition();
+        UpdateLevelTextPosition();
+        RefreshTextVisibility();
+    }
+
+    private void ApplyModelRotation()
+    {
+        if (visualTransform == null) return;
+        visualTransform.localRotation = Quaternion.Euler(0f, 0f, currentTilt) * Quaternion.Euler(0f, currentYaw, 0f) * initialLocalRotation;
+    }
+
+    public void RefreshTextVisibility()
+    {
+        if (levelText == null) return;
+        bool visible = FishManager.Instance != null && FishManager.Instance.HasGameplayParticipants;
+        if (levelText.enabled != visible) levelText.enabled = visible;
+        if (textRenderer != null && textRenderer.enabled != visible) textRenderer.enabled = visible;
+    }
+
+    private void UpdateLevelTextPosition()
+    {
+        if (!hasTextAnchor || levelText == null) return;
+        Vector3 offset = textOffsetInRoot;
+        if (mirrorLevelTextWithFish && facingLeft) offset.x = -offset.x;
+        Vector3 worldPosition = transform.TransformPoint(offset);
+        if (visualTransform != null) worldPosition += visualTransform.localPosition == originalVisualLocalPosition ? Vector3.zero : visualTransform.parent.TransformVector(visualTransform.localPosition - originalVisualLocalPosition);
+        if (cachedCamera == null) cachedCamera = FishManager.Instance != null ? FishManager.Instance.mainCamera : Camera.main;
+        if (cachedCamera != null)
+        {
+            Bounds bounds;
+            if (TryGetBodyBounds(out bounds))
+            {
+                Vector3 forward = cachedCamera.transform.forward;
+                Vector3 extents = bounds.extents;
+                float depth = Mathf.Abs(forward.x) * extents.x + Mathf.Abs(forward.y) * extents.y + Mathf.Abs(forward.z) * extents.z;
+                float textDepth = Vector3.Dot(worldPosition - bounds.center, forward);
+                worldPosition -= forward * Mathf.Max(0f, textDepth + depth + textSurfaceOffset);
+            }
+            if (billboardLevelText) levelText.transform.rotation = cachedCamera.transform.rotation;
+        }
+        levelText.transform.position = worldPosition;
+        if (keepTextSizeDuringPunch && textInsideVisual && levelText.transform.parent != null)
+        {
+            Vector3 parentScale = levelText.transform.parent.lossyScale;
+            levelText.transform.localScale = new Vector3(SafeScale(originalTextWorldScale.x, parentScale.x), SafeScale(originalTextWorldScale.y, parentScale.y), SafeScale(originalTextWorldScale.z, parentScale.z));
+        }
+    }
+
+    private static float SafeScale(float value, float divisor)
+    {
+        return Mathf.Abs(divisor) > 0.0001f ? value / divisor : value;
+    }
+
+    public bool TryGetBodyBounds(out Bounds bounds)
+    {
+        bounds = new Bounds(transform.position, Vector3.zero);
+        bool found = false;
+        if (bodyRenderers == null) return false;
+        for (int i = 0; i < bodyRenderers.Length; i++)
+        {
+            Renderer body = bodyRenderers[i];
+            if (body == null || !body.enabled || !body.gameObject.activeInHierarchy) continue;
+            if (!found) bounds = body.bounds;
+            else bounds.Encapsulate(body.bounds);
+            found = true;
+        }
+        return found;
+    }
+
+    public void SetFacingDirection(Vector2 direction)
+    {
+        if (eatPunchPlaying || direction.sqrMagnitude < 0.000001f) return;
+        useSwimFacing = false;
+        if (Mathf.Abs(direction.x) > 0.001f) facingLeft = direction.x < 0f;
+        float angle = Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg;
+        targetTilt = Mathf.Clamp(Mathf.DeltaAngle(facingLeft ? 180f : 0f, angle), -maxTiltAngle, maxTiltAngle);
+    }
+
+    public void SetSwimFacingDirection(Vector2 direction)
+    {
+        if (eatPunchPlaying || direction.sqrMagnitude < 0.000001f) return;
+        useSwimFacing = true;
+        // 接近竖直时保留当前侧向，避免编队微调时反复翻身。
+        if (!hasSwimFacing || Mathf.Abs(direction.x) > 0.1f) facingLeft = direction.x < 0f;
+        float pitch = Mathf.Atan2(direction.y, Mathf.Abs(direction.x)) * Mathf.Rad2Deg;
+        targetTilt = Mathf.Clamp(pitch, -maxTiltAngle, maxTiltAngle);
+        if (hasSwimFacing) return;
+        hasSwimFacing = true;
+        currentYaw = facingLeft == facesRightByDefault ? 180f : 0f;
+        currentTilt = facingLeft ? -targetTilt : targetTilt;
+        ApplyModelRotation();
     }
 
     public void PlayEatPunch()
     {
         if (visualTransform == null) return;
-
-        // 只移动鱼的美术节点，不影响 Rigidbody2D、碰撞体或 MQTT 移动。
-        // 每次重新从原始位置开始，不叠加上一次的前冲位移。
         eatPunchTime = 0f;
-        eatPunchDirection = facingLeft ? Vector2.left : Vector2.right;
+        Vector3 worldDirection = facingLeft ? Vector3.left : Vector3.right;
+        eatPunchDirection = visualTransform.parent.InverseTransformVector(worldDirection).normalized;
         eatPunchPlaying = true;
     }
 
     public void PlayEatPunchTowards(Vector3 targetWorldPosition)
     {
         if (visualTransform == null) return;
-
-        Vector2 worldDirection = (Vector2)(targetWorldPosition - transform.position);
-        if (worldDirection.sqrMagnitude <= 0.000001f)
-        {
-            PlayEatPunch();
-            return;
-        }
-
-        worldDirection.Normalize();
-
-        // 第一步：先立即翻转 SpriteRenderer，并调整美术朝向指向猎物。
-        ApplyFacingDirection(worldDirection);
-        currentRotationZ = targetRotationZ;
-        visualTransform.localRotation = initialLocalRotation *
-            Quaternion.Euler(0f, 0f, currentRotationZ);
-        UpdateLevelTextHeadPosition();
-
-        // 第二步：再播放前冲、放大、回弹动画。
-        // 将世界方向转换到美术节点的父空间（包含缩放补偿），使上下方猎物也能正确前冲。
+        Vector2 direction = targetWorldPosition - transform.position;
+        if (direction.sqrMagnitude < 0.000001f) { PlayEatPunch(); return; }
+        eatPunchPlaying = false;
+        SetFacingDirection(direction.normalized);
         PlayEatPunch();
-        Vector3 localDirection = visualTransform.parent != null
-            ? visualTransform.parent.InverseTransformVector(new Vector3(worldDirection.x, worldDirection.y, 0f))
-            : new Vector3(worldDirection.x, worldDirection.y, 0f);
-        Vector2 forward = new Vector2(localDirection.x, localDirection.y);
-        if (forward.sqrMagnitude > 0.000001f) eatPunchDirection = forward.normalized;
+        eatPunchDirection = visualTransform.parent.InverseTransformVector(new Vector3(direction.normalized.x, direction.normalized.y, 0f)).normalized;
     }
 
     private void UpdateEatPunch()
     {
         if (!eatPunchPlaying || visualTransform == null) return;
-
-        float duration = Mathf.Max(0.05f, eatPunchDuration);
         eatPunchTime += Time.deltaTime;
-        float progress = Mathf.Clamp01(eatPunchTime / duration);
+        float progress = Mathf.Clamp01(eatPunchTime / Mathf.Max(0.05f, eatPunchDuration));
         float forwardPart = Mathf.Clamp(eatPunchForwardPart, 0.1f, 0.9f);
-        float amount;
-
-        if (progress <= forwardPart)
-            amount = Mathf.SmoothStep(0f, 1f, progress / forwardPart);
-        else
-            amount = 1f - Mathf.SmoothStep(0f, 1f, (progress - forwardPart) / (1f - forwardPart));
-
-        visualTransform.localPosition = originalVisualLocalPosition +
-            new Vector3(eatPunchDirection.x, eatPunchDirection.y, 0f) *
-            (Mathf.Max(0f, eatPunchDistance) * amount);
-
-        float scale = 1f + Mathf.Max(0f, eatPunchScale) * amount;
-        visualTransform.localScale = originalVisualLocalScale * scale;
-
-        // 如果文字是美术节点的子物体，反向补偿缩放，保持文字大小稳定。
-        if (keepTextSizeDuringPunch && isTextInsideVisual && levelText != null)
-            levelText.transform.localScale = originalTextLocalScale / scale;
-
+        float amount = progress <= forwardPart ? Mathf.SmoothStep(0f, 1f, progress / forwardPart) : 1f - Mathf.SmoothStep(0f, 1f, (progress - forwardPart) / (1f - forwardPart));
+        visualTransform.localPosition = originalVisualLocalPosition + eatPunchDirection * (Mathf.Max(0f, eatPunchDistance) * amount);
+        visualTransform.localScale = originalVisualLocalScale * (1f + Mathf.Max(0f, eatPunchScale) * amount);
         if (progress >= 1f) ResetEatPunch();
     }
 
@@ -188,158 +295,132 @@ public class FishVisuals : MonoBehaviour
     {
         eatPunchPlaying = false;
         eatPunchTime = 0f;
-
         if (visualTransform != null)
         {
             visualTransform.localPosition = originalVisualLocalPosition;
             visualTransform.localScale = originalVisualLocalScale;
         }
-
-        if (isTextInsideVisual && levelText != null)
-            levelText.transform.localScale = originalTextLocalScale;
+        if (textInsideVisual && levelText != null) levelText.transform.localScale = originalTextLocalScale;
     }
 
-    private void UpdateLevelTextHeadPosition()
+    public void SetBodyOpacity(float opacity)
     {
-        if (!mirrorLevelTextWithFish || !hasTextAnchor || spriteRenderer == null || levelText == null) return;
-
-        // 镜像仅作用于相对Sprite枢轴的横向偏移，垂直高度与深度保持Prefab配置。
-        Vector3 desiredLocalOffset = initialTextOffsetInSpriteSpace;
-        if (spriteRenderer.flipX != initialSpriteFlipX) desiredLocalOffset.x = -desiredLocalOffset.x;
-
-        // 通过世界坐标转换回文字父物体，适配文字与图片不在同一层级的Prefab。
-        Vector3 desiredWorldPosition = spriteRenderer.transform.TransformPoint(desiredLocalOffset);
-        Transform textParent = levelText.transform.parent;
-        if (textParent != null)
-            levelText.transform.localPosition = textParent.InverseTransformPoint(desiredWorldPosition);
-        else
-            levelText.transform.position = desiredWorldPosition;
+        if (opacityStates.Count == 0) CacheOpacityStates();
+        for (int i = 0; i < opacityStates.Count; i++)
+        {
+            OpacityState state = opacityStates[i];
+            if (state.renderer == null) continue;
+            Color color = state.color;
+            color.a *= Mathf.Clamp01(opacity);
+            state.working.SetColor(state.colorId, color);
+            state.renderer.SetPropertyBlock(state.working, state.materialIndex);
+        }
     }
 
-    /// <summary>
-    /// 用 PlayerFish 对应等级Prefab的美术层替换当前鱼的美术层，保留当前 FishCore、
-    /// Rigidbody2D、碰撞体、MQTT控制和所有玩法状态。
-    /// </summary>
+    private void CacheOpacityStates()
+    {
+        if (bodyRenderers == null) return;
+        for (int i = 0; i < bodyRenderers.Length; i++)
+        {
+            Renderer body = bodyRenderers[i];
+            if (body == null) continue;
+            Material[] materials = body.sharedMaterials;
+            for (int j = 0; j < materials.Length; j++)
+            {
+                Material material = materials[j];
+                if (material == null) continue;
+                int colorId = material.HasProperty(BaseColorId) ? BaseColorId : ColorId;
+                if (!material.HasProperty(colorId)) continue;
+                OpacityState state = new OpacityState();
+                state.renderer = body;
+                state.materialIndex = j;
+                state.colorId = colorId;
+                state.color = material.GetColor(colorId);
+                state.original = new MaterialPropertyBlock();
+                state.working = new MaterialPropertyBlock();
+                body.GetPropertyBlock(state.original, j);
+                state.wasEmpty = state.original.isEmpty;
+                if (state.wasEmpty) body.GetPropertyBlock(state.working);
+                else body.GetPropertyBlock(state.working, j);
+                state.working.SetColor(colorId, state.color);
+                opacityStates.Add(state);
+            }
+        }
+    }
+
+    public void ResetOpacity()
+    {
+        for (int i = 0; i < opacityStates.Count; i++)
+        {
+            OpacityState state = opacityStates[i];
+            if (state.renderer != null) state.renderer.SetPropertyBlock(state.wasEmpty ? null : state.original, state.materialIndex);
+        }
+        opacityStates.Clear();
+    }
+
     public void SetPlayerLevelAppearance(GameObject playerPrefab, int level, int score, string playerName)
     {
         if (playerPrefab == null) return;
-
-        GameObject sample = Instantiate(playerPrefab);
-        FishVisuals sourceVisuals = sample.GetComponent<FishVisuals>();
-        if (sourceVisuals == null) sourceVisuals = sample.GetComponentInChildren<FishVisuals>(true);
-
-        if (sourceVisuals == null)
+        FishVisuals source = playerPrefab.GetComponent<FishVisuals>();
+        if (source == null || source.visualTransform == null || source.visualTransform == playerPrefab.transform)
         {
-            Debug.LogWarning("等级鱼Prefab缺少 FishVisuals：" + playerPrefab.name);
-            Destroy(sample);
+            Debug.LogWarning("等级鱼需要 FishVisuals.visualTransform 指向包含网格和骨骼的模型子节点：" + playerPrefab.name);
             return;
         }
-
-        Transform sourceVisualRoot = sourceVisuals.visualTransform;
-        if (sourceVisualRoot == null && sourceVisuals.spriteRenderer != null)
-            sourceVisualRoot = sourceVisuals.spriteRenderer.transform;
-
-        if (sourceVisualRoot == null)
-        {
-            Debug.LogWarning("等级鱼Prefab找不到可替换的美术节点：" + playerPrefab.name);
-            Destroy(sample);
-            return;
-        }
-
-        Transform oldVisualRoot = visualTransform;
-        if (oldVisualRoot == null && spriteRenderer != null && spriteRenderer.transform != transform)
-            oldVisualRoot = spriteRenderer.transform;
-
+        ResetEatPunch();
+        ResetOpacity();
+        Transform oldRoot = visualTransform;
         TextMeshPro oldText = levelText;
-        bool sourceTextInsideVisual = sourceVisuals.levelText != null &&
-            sourceVisuals.levelText.transform.IsChildOf(sourceVisualRoot);
-
-        GameObject replacement;
-        if (sourceVisualRoot == sample.transform)
+        bool oldTextInside = oldRoot != null && oldText != null && oldText.transform.IsChildOf(oldRoot);
+        GameObject staging = new GameObject("FishVisualStaging");
+        staging.SetActive(false);
+        GameObject replacement = Instantiate(source.visualTransform.gameObject, staging.transform, false);
+        Collider[] colliders = replacement.GetComponentsInChildren<Collider>(true);
+        for (int i = 0; i < colliders.Length; i++) colliders[i].enabled = false;
+        Rigidbody[] bodies = replacement.GetComponentsInChildren<Rigidbody>(true);
+        for (int i = 0; i < bodies.Length; i++)
         {
-            // 兼容 SpriteRenderer 直接挂在Prefab根节点的结构：克隆整棵Prefab，
-            // 随后关闭克隆上的玩法/物理脚本，只保留其渲染与动画。
-            replacement = Instantiate(sample, transform, false);
-            MonoBehaviour[] scripts = replacement.GetComponentsInChildren<MonoBehaviour>(true);
-            for (int i = 0; i < scripts.Length; i++)
-            {
-                if (scripts[i] != null) scripts[i].enabled = false;
-            }
-            Collider2D[] colliders = replacement.GetComponentsInChildren<Collider2D>(true);
-            for (int i = 0; i < colliders.Length; i++) colliders[i].enabled = false;
-            Rigidbody2D[] bodies = replacement.GetComponentsInChildren<Rigidbody2D>(true);
-            for (int i = 0; i < bodies.Length; i++) bodies[i].simulated = false;
+            bodies[i].detectCollisions = false;
+            bodies[i].isKinematic = true;
         }
-        else
-        {
-            replacement = Instantiate(sourceVisualRoot.gameObject, transform, false);
-        }
-
-        // 若等级Prefab的名字文本不在美术节点内部，则单独复制文本节点。
+        FishCore[] cores = replacement.GetComponentsInChildren<FishCore>(true);
+        for (int i = 0; i < cores.Length; i++) cores[i].enabled = false;
+        FishVisuals[] visualScripts = replacement.GetComponentsInChildren<FishVisuals>(true);
+        for (int i = 0; i < visualScripts.Length; i++) visualScripts[i].enabled = false;
+        MonoBehaviour[] scripts = replacement.GetComponentsInChildren<MonoBehaviour>(true);
+        for (int i = 0; i < scripts.Length; i++) if (scripts[i] is IMovement) scripts[i].enabled = false;
         TextMeshPro replacementText = replacement.GetComponentInChildren<TextMeshPro>(true);
-        if (!sourceTextInsideVisual && sourceVisuals.levelText != null)
+        if (source.levelText != null && !source.levelText.transform.IsChildOf(source.visualTransform))
         {
-            replacementText = Instantiate(sourceVisuals.levelText.gameObject, transform, false)
-                .GetComponent<TextMeshPro>();
-            replacementText.transform.localPosition = sourceVisuals.levelText.transform.localPosition;
-            replacementText.transform.localRotation = sourceVisuals.levelText.transform.localRotation;
-            replacementText.transform.localScale = sourceVisuals.levelText.transform.localScale;
+            GameObject textObject = Instantiate(source.levelText.gameObject, staging.transform, false);
+            replacementText = textObject.GetComponent<TextMeshPro>();
+            textObject.transform.localPosition = playerPrefab.transform.InverseTransformPoint(source.levelText.transform.position);
+            textObject.transform.SetParent(transform, false);
         }
-
-        if (oldVisualRoot != null && oldVisualRoot != transform && oldVisualRoot.gameObject != replacement)
-            Destroy(oldVisualRoot.gameObject);
-        if (oldText != null && oldText.transform != transform &&
-            (oldVisualRoot == null || !oldText.transform.IsChildOf(oldVisualRoot)) &&
-            oldText.gameObject != replacement)
-            Destroy(oldText.gameObject);
-
-        if (levelAppearanceRoot != null && levelAppearanceRoot != replacement)
-            Destroy(levelAppearanceRoot);
-        levelAppearanceRoot = replacement;
+        if (oldRoot != null && oldRoot != transform) { oldRoot.gameObject.SetActive(false); Destroy(oldRoot.gameObject); }
+        if (oldText != null && !oldTextInside) { oldText.gameObject.SetActive(false); Destroy(oldText.gameObject); }
+        replacement.transform.SetParent(transform, false);
+        replacement.SetActive(true);
+        Destroy(staging);
         visualTransform = replacement.transform;
-        spriteRenderer = replacement.GetComponentInChildren<SpriteRenderer>(true);
-        animator = replacement.GetComponentInChildren<Animator>(true);
+        bodyRenderer = null;
+        animator = null;
         levelText = replacementText;
-        levelTextMeshRenderer = levelText != null ? levelText.GetComponent<MeshRenderer>() : null;
-
-        initialLocalRotation = visualTransform.localRotation;
-        originalVisualLocalPosition = visualTransform.localPosition;
-        originalVisualLocalScale = visualTransform.localScale;
-        originalTextLocalScale = levelText != null ? levelText.transform.localScale : Vector3.one;
-        isTextInsideVisual = levelText != null && levelText.transform.IsChildOf(visualTransform);
-        hasTextAnchor = spriteRenderer != null && levelText != null;
-        if (hasTextAnchor)
-        {
-            initialTextOffsetInSpriteSpace = spriteRenderer.transform.InverseTransformPoint(levelText.transform.position);
-            initialSpriteFlipX = spriteRenderer.flipX;
-        }
-
-        if (spriteRenderer != null)
-            spriteRenderer.flipX = facesRightByDefault ? facingLeft : !facingLeft;
-
+        facesRightByDefault = source.facesRightByDefault;
+        ResolveReferences();
+        CachePose();
+        ApplyModelRotation();
+        SetSortingOrder(sortingOrder);
         UpdateText(level, score, playerName);
     }
 
     public void SetSortingOrder(int order)
     {
-        if (spriteRenderer == null) return;
-
-        // 由FishManager按鱼的创建顺序传入1、2、3……，同一鱼被对象池复用会再次获得新序号。
-        spriteRenderer.sortingOrder = Mathf.Clamp(order, -32768, 32767);
-
-        // 文本渲染器紧挨本鱼Sprite之上，避免被本鱼的贴图遮住。
-        if (levelText != null)
-        {
-            if (levelTextMeshRenderer == null) levelTextMeshRenderer = levelText.GetComponent<MeshRenderer>();
-            if (levelTextMeshRenderer != null)
-            {
-                levelTextMeshRenderer.sortingLayerID = spriteRenderer.sortingLayerID;
-                levelTextMeshRenderer.sortingOrder = Mathf.Min(32767, order + 1);
-            }
-        }
-
-        UnityEngine.Rendering.SortingGroup sortingGroup = GetComponent<UnityEngine.Rendering.SortingGroup>();
-        if (sortingGroup != null) sortingGroup.sortingOrder = order;
+        sortingOrder = Mathf.Clamp(order, -32768, 32766);
+        // 不透明 3D 模型由深度缓冲决定遮挡；这里只为透明材质保留排序信息。
+        if (bodyRenderers != null)
+            for (int i = 0; i < bodyRenderers.Length; i++) if (bodyRenderers[i] != null) bodyRenderers[i].sortingOrder = sortingOrder;
+        if (textRenderer != null) textRenderer.sortingOrder = sortingOrder + 1;
     }
 
     public void UpdateText(int level, int experience, string playerName)
@@ -350,47 +431,16 @@ public class FishVisuals : MonoBehaviour
     public void UpdateText(int level, int experience, string playerName, long playerId, bool isPlayer)
     {
         if (levelText == null) return;
-
-        // 普通NPC和特殊鱼仍只显示等级；玩家使用昵称而不是玩家ID。
-        if (!isPlayer || string.IsNullOrEmpty(playerName) || playerName == "NPC")
-        {
-            levelText.text = $"Lv.{level}";
-        }
-        else if (level >= 10)
-        {
-            // 满级不再显示经验。
-            levelText.text = $"{playerName}_{level}级";
-        }
+        if (!isPlayer || string.IsNullOrEmpty(playerName) || playerName == "NPC") levelText.text = $"Lv.{level}";
+        else if (level >= FishCore.MaxLevel) levelText.text = $"{playerName}_{level}级";
         else
         {
-            // LevelThresholds 的下标对应当前等级；满级前显示当前经验/升级所需经验。
-            int thresholdIndex = Mathf.Clamp(level, 1, FishCore.LevelThresholds.Length - 1);
-            int requiredExperience = Mathf.Max(1, FishCore.LevelThresholds[thresholdIndex]);
-            levelText.text = $"{playerName}_{level}级_{Mathf.Max(0, experience)}/{requiredExperience}";
+            int index = Mathf.Clamp(level, 1, FishCore.LevelThresholds.Length - 1);
+            int required = Mathf.Max(1, FishCore.LevelThresholds[index]);
+            levelText.text = $"{playerName}_{level}级_{Mathf.Max(0, experience)}/{required}";
         }
-
         levelText.ForceMeshUpdate();
-    }
-
-    public void SetFacingDirection(Vector2 moveDir)
-    {
-        // 吃鱼动画未结束前锁住面朝猎物的方向，避免下一次键盘、MQTT 或 AI Tick 将鱼头转回。
-        if (eatPunchPlaying) return;
-        ApplyFacingDirection(moveDir);
-    }
-
-    private void ApplyFacingDirection(Vector2 moveDir)
-    {
-        if (spriteRenderer == null || moveDir.sqrMagnitude < 0.000001f) return;
-
-        // 若目标恰好在正上/正下方，保留当前左右朝向，通过倾斜表示竖直方向。
-        if (Mathf.Abs(moveDir.x) > 0.001f) facingLeft = moveDir.x < 0f;
-        spriteRenderer.flipX = facesRightByDefault ? facingLeft : !facingLeft;
-
-        float movementAngle = Mathf.Atan2(moveDir.y, moveDir.x) * Mathf.Rad2Deg;
-        float referenceAngle = facingLeft ? 180f : 0f;
-        float localTiltAngle = Mathf.DeltaAngle(referenceAngle, movementAngle);
-        targetRotationZ = Mathf.Clamp(localTiltAngle, -maxTiltAngle, maxTiltAngle);
+        RefreshTextVisibility();
     }
 
     public void SetAnimationSpeed(float speed)

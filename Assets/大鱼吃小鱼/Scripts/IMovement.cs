@@ -4,6 +4,6 @@ using UnityEngine;
 
 public interface IMovement
 {
-    void Tick(Rigidbody2D rb, float currentSpeed);
+    void Tick(Rigidbody rb, float currentSpeed);
     bool IsActive { get; set; }
 }

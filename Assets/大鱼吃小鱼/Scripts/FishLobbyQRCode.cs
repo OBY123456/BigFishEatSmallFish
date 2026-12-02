@@ -72,23 +72,15 @@ public class FishLobbyQRCode : MonoBehaviour
 
         isLoading = true;
 
-        HTTPRequest request = new HTTPRequest(
-            new Uri(url),
-            HTTPMethods.Get,
-            OnQrApiResponse
-        );
+        HTTPRequest request = new HTTPRequest(new Uri(url), HTTPMethods.Get, OnQrApiResponse);
 
         request.SetHeader("accept", "application/json");
         request.Send();
     }
 
-    private void OnQrApiResponse(
-        HTTPRequest request,
-        HTTPResponse response)
+    private void OnQrApiResponse(HTTPRequest request, HTTPResponse response)
     {
-        if (request.State != HTTPRequestStates.Finished ||
-            response == null ||
-            string.IsNullOrWhiteSpace(response.DataAsText))
+        if (request.State != HTTPRequestStates.Finished || response == null || string.IsNullOrWhiteSpace(response.DataAsText))
         {
             isLoading = false;
             Debug.LogWarning("[FishLobbyQRCode] 获取二维码地址失败。", this);
@@ -120,11 +112,7 @@ public class FishLobbyQRCode : MonoBehaviour
 
     private void DownloadQrTexture(string imageUrl)
     {
-        HTTPRequest request = new HTTPRequest(
-            new Uri(imageUrl),
-            HTTPMethods.Get,
-            OnQrTextureResponse
-        );
+        HTTPRequest request = new HTTPRequest(new Uri(imageUrl), HTTPMethods.Get, OnQrTextureResponse);
 
         request.SetHeader("accept", "image/*");
         request.Send();
@@ -134,8 +122,7 @@ public class FishLobbyQRCode : MonoBehaviour
     {
         isLoading = false;
 
-        if (request.State != HTTPRequestStates.Finished ||
-            response == null)
+        if (request.State != HTTPRequestStates.Finished || response == null)
         {
             Debug.LogWarning("[FishLobbyQRCode] 下载二维码图片失败。", this);
             return;
@@ -156,12 +143,7 @@ public class FishLobbyQRCode : MonoBehaviour
         // 不使用 response.DataAsTexture2D。
         // BestHTTP 的 DataAsTexture2D 内部调用 LoadImage(Data, true)，
         // 其中 true 的含义是 markNonReadable=true，会释放 CPU 端像素数据。
-        Texture2D texture = new Texture2D(
-            2,
-            2,
-            TextureFormat.RGBA32,
-            false
-        );
+        Texture2D texture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
 
         // false = 保持 Texture 可读。
         bool loadSuccess = texture.LoadImage(imageBytes, false);
@@ -173,8 +155,7 @@ public class FishLobbyQRCode : MonoBehaviour
             return;
         }
 
-        if (runtimeTexture != null &&
-            runtimeTexture != texture)
+        if (runtimeTexture != null && runtimeTexture != texture)
         {
             Destroy(runtimeTexture);
         }
@@ -220,10 +201,7 @@ public class FishLobbyQRCode : MonoBehaviour
             string savePath = Path.Combine(saveDirectory, "二维码.png");
             File.WriteAllBytes(savePath, pngBytes);
 
-            Debug.Log(
-                $"[FishLobbyQRCode] 二维码已保存：{savePath}，大小：{pngBytes.Length} bytes",
-                this
-            );
+            Debug.Log($"[FishLobbyQRCode] 二维码已保存：{savePath}，大小：{pngBytes.Length} bytes", this);
 
 #if UNITY_EDITOR
             UnityEditor.AssetDatabase.Refresh();
@@ -231,10 +209,7 @@ public class FishLobbyQRCode : MonoBehaviour
         }
         catch (Exception ex)
         {
-            Debug.LogError(
-                $"[FishLobbyQRCode] 保存二维码失败：{ex.Message}",
-                this
-            );
+            Debug.LogError($"[FishLobbyQRCode] 保存二维码失败：{ex.Message}", this);
         }
     }
 

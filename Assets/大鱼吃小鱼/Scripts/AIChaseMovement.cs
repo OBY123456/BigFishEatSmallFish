@@ -1,174 +1,145 @@
-﻿using UnityEngine;
+using UnityEngine;
 using Lean.Pool;
+using System.Collections.Generic;
 
 public class AIChaseMovement : MonoBehaviour, IMovement
 {
     public bool IsActive { get; set; } = true;
-
-    [Header("追逐玩家时距离目标小于此值就停下，避免左右抖动")]
-    public float stopDistance = 0.05f;
-    [Header("鲨鱼失去目标后的再次搜索间隔，秒")]
+    [Header("距离玩家小于此值时停止，避免抖动")]
+    public float stopDistance = 0.15f;
+    [Header("找不到目标时的搜索间隔，秒")]
     public float searchInterval = 0.5f;
-    [Header("鲨鱼追逐玩家的最大时间，秒")]
+    [Header("鲨鱼在场追逐总时长，秒")]
     public float chaseDuration = 60f;
-    [Header("鲨鱼离场时相对于自身游动速度的倍率")]
+    [Header("离场速度倍率")]
     public float exitSpeedMultiplier = 1.3f;
-    [Header("鲨鱼离开左右活动边界后额外游出的距离")]
+    [Header("左右边界外额外游出的距离")]
     public float exitMargin = 1f;
 
-    private Transform targetPlayer;
-    private Rigidbody2D targetRigidbody;
+    private readonly List<FishCore> candidates = new List<FishCore>();
     private FishCore targetCore;
     private FishCore selfCore;
     private FishVisuals visuals;
     private float nextSearchTime;
     private float chaseEndTime;
+    private float switchTargetTime;
+    private float moveAfterTime;
+    private float nextReactionTime;
+    private Vector2 rememberedTargetPosition;
+    private Vector2 moveDirection;
     private bool exiting;
     private Vector2 exitDirection;
 
-    void Awake()
+    private void Awake()
     {
         visuals = GetComponent<FishVisuals>();
         selfCore = GetComponent<FishCore>();
     }
 
-    void OnEnable()
+    private void OnEnable()
     {
-        targetPlayer = null;
-        targetRigidbody = null;
+        IsActive = true;
         targetCore = null;
         nextSearchTime = 0f;
         chaseEndTime = Time.time + Mathf.Max(1f, chaseDuration);
+        switchTargetTime = 0f;
+        moveAfterTime = Time.time + GetMoveDelay();
+        nextReactionTime = 0f;
+        moveDirection = Vector2.right;
         exiting = false;
         exitDirection = Vector2.right;
     }
 
-    public void Tick(Rigidbody2D rb, float currentSpeed)
+    public void Tick(Rigidbody rb, float currentSpeed)
     {
         if (!IsActive || rb == null || currentSpeed <= 0f) return;
-
-        if (!exiting && Time.time >= chaseEndTime)
-            BeginExit(rb.position);
-
-        if (!exiting && !FindOrKeepTarget(rb.position))
+        FishManager manager = FishManager.Instance;
+        if (!exiting && Time.time >= chaseEndTime) BeginExit(rb.position);
+        if (exiting) { MoveOutOfCamera(rb, currentSpeed * Mathf.Max(1f, exitSpeedMultiplier)); return; }
+        if (!IsValidTarget(targetCore))
         {
-            // 玩家刚生成/重生时的 3 秒无敌期内不锁定玩家，也不因此立即离场。
-            if (HasTemporarilyProtectedPlayer()) return;
-            BeginExit(rb.position);
+            targetCore = null;
+            if (Time.time >= nextSearchTime) SelectTarget(null);
         }
-
-        if (exiting)
+        else if (Time.time >= switchTargetTime) SelectTarget(targetCore);
+        // 未收到可追逐玩家、或玩家在出生保护/隐身期间，原地等待而不移动。
+        if (targetCore == null || Time.time < moveAfterTime) return;
+        if (Time.time >= nextReactionTime)
         {
-            MoveOutOfCamera(rb, currentSpeed * Mathf.Max(1f, exitSpeedMultiplier));
-            return;
+            rememberedTargetPosition = targetCore.transform.position;
+            float interval = manager != null ? manager.sharkReactionInterval : 0.25f;
+            nextReactionTime = Time.time + Mathf.Max(0.02f, interval);
         }
-
-        Vector2 targetPos = targetRigidbody != null ? targetRigidbody.position : (Vector2)targetPlayer.position;
-        Vector2 toTarget = targetPos - rb.position;
-        float distance = toTarget.magnitude;
-        float remainingDistance = distance - Mathf.Max(0f, stopDistance);
-        if (remainingDistance <= 0f) return;
-
-        Vector2 direction = toTarget / Mathf.Max(distance, 0.0001f);
-        Vector2 nextPos = rb.position + direction * Mathf.Min(currentSpeed * Time.fixedDeltaTime, remainingDistance);
-        if (FishManager.Instance != null) nextPos = FishManager.Instance.ClampPosition(nextPos);
-
-        Vector2 actualMovement = nextPos - rb.position;
-        if (actualMovement.sqrMagnitude < 0.00000001f) return;
-        rb.MovePosition(nextPos);
-        if (visuals != null) visuals.SetFacingDirection(actualMovement.normalized);
+        Vector2 position = rb.position;
+        Vector2 toTarget = rememberedTargetPosition - position;
+        float remaining = toTarget.magnitude - Mathf.Max(0f, stopDistance);
+        if (remaining <= 0f) return;
+        float turnSpeed = manager != null ? manager.sharkTurnSpeed : 65f;
+        float currentAngle = Mathf.Atan2(moveDirection.y, moveDirection.x) * Mathf.Rad2Deg;
+        float targetAngle = Mathf.Atan2(toTarget.y, toTarget.x) * Mathf.Rad2Deg;
+        float angle = Mathf.MoveTowardsAngle(currentAngle, targetAngle, Mathf.Max(1f, turnSpeed) * Time.fixedDeltaTime) * Mathf.Deg2Rad;
+        moveDirection = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
+        Vector2 next = position + moveDirection * Mathf.Min(currentSpeed * Time.fixedDeltaTime, remaining);
+        if (manager != null) next = manager.ClampPosition(next);
+        rb.MovePosition(new Vector3(next.x, next.y, rb.position.z));
+        if (visuals != null) visuals.SetFacingDirection(moveDirection);
     }
 
-    private bool FindOrKeepTarget(Vector2 myPosition)
+    private static bool IsValidTarget(FishCore fish)
     {
-        if (targetPlayer != null && targetPlayer.gameObject.activeInHierarchy &&
-            (targetCore == null || (!targetCore.isDead && !targetCore.isInvisible && !targetCore.isInvincible)))
-            return true;
-
-        targetPlayer = null;
-        targetRigidbody = null;
-        targetCore = null;
-
-        if (Time.time >= nextSearchTime) FindTarget(myPosition);
-        return targetPlayer != null;
+        return fish != null && fish.gameObject.activeInHierarchy && fish.isPlayer && !fish.isDead && !fish.isInvisible && !fish.isInvincible;
     }
 
-    private bool HasTemporarilyProtectedPlayer()
+    private float GetMoveDelay()
     {
-        GameObject[] players = GameObject.FindGameObjectsWithTag("Player");
-        for (int i = 0; i < players.Length; i++)
-        {
-            if (players[i] == null || !players[i].activeInHierarchy) continue;
-            FishCore core = players[i].GetComponent<FishCore>();
-            if (core != null && !core.isDead && core.isInvincible && !core.isInvisible)
-                return true;
-        }
-        return false;
+        return FishManager.Instance != null ? Mathf.Max(0.5f, FishManager.Instance.sharkTargetMoveDelay) : 0.5f;
     }
 
-    private void FindTarget(Vector2 myPosition)
+    private void SelectTarget(FishCore previous)
     {
+        FishManager manager = FishManager.Instance;
         nextSearchTime = Time.time + Mathf.Max(0.2f, searchInterval);
-        GameObject[] players = GameObject.FindGameObjectsWithTag("Player");
-
-        // 随机选取任何可追逐玩家，而不是每次锁定最近的一位。
-        System.Collections.Generic.List<FishCore> candidates = new System.Collections.Generic.List<FishCore>();
-        foreach (GameObject player in players)
-        {
-            if (player == null || !player.activeInHierarchy) continue;
-            FishCore core = player.GetComponent<FishCore>();
-            if (core == null || !core.isPlayer || core.isDead || core.isInvisible || core.isInvincible) continue;
-            candidates.Add(core);
-        }
-
+        switchTargetTime = nextSearchTime;
+        candidates.Clear();
+        if (manager == null) return;
+        manager.CopyChaseCandidates(candidates);
         if (candidates.Count == 0) return;
-        targetCore = candidates[Random.Range(0, candidates.Count)];
-        targetPlayer = targetCore.transform;
-        targetRigidbody = targetCore.GetComponent<Rigidbody2D>();
+        // 有其他可追逐玩家时排除原目标，确保真正切换。
+        if (previous != null && candidates.Count > 1) candidates.Remove(previous);
+        FishCore selected = candidates[Random.Range(0, candidates.Count)];
+        switchTargetTime = Time.time + Mathf.Max(0.5f, manager.sharkTargetSwitchInterval);
+        if (selected == targetCore) return;
+        targetCore = selected;
+        rememberedTargetPosition = targetCore.transform.position;
+        moveAfterTime = Time.time + GetMoveDelay();
+        nextReactionTime = moveAfterTime;
+        switchTargetTime = moveAfterTime + Mathf.Max(0.5f, manager.sharkTargetSwitchInterval);
     }
 
     private void BeginExit(Vector2 position)
     {
         exiting = true;
-        targetPlayer = null;
-        targetRigidbody = null;
         targetCore = null;
-
-        if (FishManager.Instance == null)
-        {
-            exitDirection = Vector2.right;
-            return;
-        }
-
-        Vector2 min = FishManager.Instance.minBounds;
-        Vector2 max = FishManager.Instance.maxBounds;
-        float leftDistance = Mathf.Abs(position.x - min.x);
-        float rightDistance = Mathf.Abs(max.x - position.x);
-        // 鲨鱼只能从屏幕左右离场，绝不向上/下游出。
+        FishManager manager = FishManager.Instance;
+        if (manager == null) { exitDirection = Vector2.right; return; }
+        float leftDistance = Mathf.Abs(position.x - manager.minBounds.x);
+        float rightDistance = Mathf.Abs(manager.maxBounds.x - position.x);
         exitDirection = leftDistance <= rightDistance ? Vector2.left : Vector2.right;
     }
 
-    private void MoveOutOfCamera(Rigidbody2D rb, float speed)
+    private void MoveOutOfCamera(Rigidbody rb, float speed)
     {
-        Vector2 nextPos = rb.position + exitDirection * speed * Time.fixedDeltaTime;
-        rb.MovePosition(nextPos);
+        Vector2 next = (Vector2)rb.position + exitDirection * speed * Time.fixedDeltaTime;
+        rb.MovePosition(new Vector3(next.x, next.y, rb.position.z));
         if (visuals != null) visuals.SetFacingDirection(exitDirection);
-
-        if (FishManager.Instance == null)
+        FishManager manager = FishManager.Instance;
+        bool outside = manager != null ? next.x < manager.minBounds.x - exitMargin || next.x > manager.maxBounds.x + exitMargin : Time.time >= chaseEndTime + 5f;
+        if (!outside) return;
+        if (manager != null && selfCore != null)
         {
-            if (Time.time >= chaseEndTime + 5f) DespawnShark();
-            return;
+            manager.NotifyFishDespawned(selfCore);
+            manager.NotifySharkDespawned(selfCore);
         }
-
-        Vector2 min = FishManager.Instance.minBounds;
-        Vector2 max = FishManager.Instance.maxBounds;
-        bool outside = nextPos.x < min.x - exitMargin || nextPos.x > max.x + exitMargin;
-        if (outside) DespawnShark();
-    }
-
-    private void DespawnShark()
-    {
-        if (FishManager.Instance != null && selfCore != null) FishManager.Instance.NotifySharkDespawned(selfCore);
         LeanPool.Despawn(gameObject);
     }
 }

@@ -88,7 +88,7 @@ namespace Setting
 
             //在这里更改场景入口
             //StateManager.ChangeState(new UIState());
-            UnityEngine.SceneManagement.SceneManager.LoadScene("大鱼吃小鱼");
+            UnityEngine.SceneManagement.SceneManager.LoadScene("大鱼吃小鱼3d");
         }
 
         private void Update()
