@@ -3,8 +3,8 @@ using Lean.Pool;
 
 public class FishCore : MonoBehaviour
 {
-    public const int MaxLevel = 9;
-    [Header("鱼的当前等级，游戏最高等级为9")]
+    public const int MaxLevel = 10;
+    [Header("鱼的当前等级，游戏最高等级为10")]
     [Range(1, MaxLevel)]
     public int level = 1;
     [Header("玩家当前经验，升级后清零")]
@@ -18,7 +18,7 @@ public class FishCore : MonoBehaviour
     [Header("单条鱼的基础游动速度，世界单位/秒")]
     public float baseSpeed = 5f;
 
-    public static readonly int[] LevelThresholds = { 0, 10, 15, 25, 35, 45, 135, 175, 220 };
+    public static readonly int[] LevelThresholds = { 0, 10, 45, 100, 175, 275, 400, 700, 1000, 1400 };
     [Header("已累计获得的成长值")]
     public int currentGrowth = 0;
 

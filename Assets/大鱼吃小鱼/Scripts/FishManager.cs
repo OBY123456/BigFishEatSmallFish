@@ -136,8 +136,8 @@ public class FishManager : MonoBehaviour
 
     [Header("12种普通NPC预制体，等级顺序：1、2、2、2、3、3、4、5、6、7、8、9")]
     public GameObject[] NPCFish = new GameObject[12];
-    [Header("9种玩家鱼预制体，0至8号分别对应1至9级")]
-    public GameObject[] PlayerFish = new GameObject[9];
+    [Header("10种玩家鱼预制体")]
+    public GameObject[] PlayerFish = new GameObject[10];
     [Tooltip("顺序：0闪电鱼、1巨人鱼、2鲨鱼")]
     [Header("特殊鱼预制体，0闪电1巨人2鲨鱼")]
     public GameObject[] SpecialFish = new GameObject[3];
