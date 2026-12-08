@@ -21,7 +21,7 @@ public class FishManager : MonoBehaviour
     private static readonly int[] NpcLevelByPrefabSlot = { 1, 2, 2, 2, 3, 3, 4, 5, 6, 7, 8, 9 };
 
     [Header("所有鱼的1级基础游动速度，其他等级在此速度上按比例递增")]
-    public float globalBaseSpeed = 5f;
+    public float globalBaseSpeed = 1f;
 
     [Header("鱼大小：每升1级身长增加比例，0.05=每级+5%；")]
     // [Range(0f, 0.5f)] public float levelSizeGrowth = 0.07f;

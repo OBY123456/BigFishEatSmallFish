@@ -12,7 +12,7 @@
       "name": "levelSpeedIncreasePerLevel",
       "description": "每提高1级的基础移速增长比例：0.1代表每级增加10%，2级为1.1倍、3级为1.2倍",
       "type": "Single",
-      "value": 0.1
+      "value": 0.08
     },
     {
       "name": "initialNpcCount",
@@ -46,7 +46,7 @@
     },
     {
       "name": "lightningBuffDuration",
-      "description": "闪电鱼被吃后给玩家的2.5倍加速持续时间，秒",
+      "description": "闪电鱼被吃后给玩家的1.6倍加速持续时间，秒",
       "type": "Single",
       "value": 10.0
     },
@@ -120,7 +120,7 @@
       "name": "localBoostMultiplier",
       "description": "键盘空格和MQTT加速时的速度倍率",
       "type": "Single",
-      "value": 3.0
+      "value": 1.8
     },
     {
       "name": "initialItemCount",

@@ -427,7 +427,7 @@ public class FishCore : MonoBehaviour
         if (target.specialFishType == FishManager.LightningFishType)
         {
             float duration = FishManager.Instance != null ? FishManager.Instance.lightningBuffDuration : 10f;
-            ApplySpeedMultiplier(2.5f, duration);
+            ApplySpeedMultiplier(1.6f, duration);
         }
         else if (target.specialFishType == FishManager.GiantFishType)
         {
