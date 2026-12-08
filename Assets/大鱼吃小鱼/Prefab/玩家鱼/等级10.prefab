@@ -49,7 +49,7 @@ Transform:
   m_GameObject: {fileID: 9211371850745812714}
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: 0, y: 0, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_LocalScale: {x: 0.540686, y: 0.540686, z: 0.540686}
   m_Children:
   - {fileID: 9107008962164123944}
   - {fileID: 7511577631625752614}
@@ -303,32 +303,32 @@ PrefabInstance:
     - target: {fileID: 7373806083238310730, guid: 981ca9d76e9436c43a85842b1377bc90,
         type: 3}
       propertyPath: m_textInfo.characterCount
-      value: 14
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 7373806083238310730, guid: 981ca9d76e9436c43a85842b1377bc90,
         type: 3}
       propertyPath: m_textInfo.spaceCount
-      value: 2
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 7373806083238310730, guid: 981ca9d76e9436c43a85842b1377bc90,
         type: 3}
       propertyPath: m_textInfo.wordCount
-      value: 3
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 7373806083238310730, guid: 981ca9d76e9436c43a85842b1377bc90,
         type: 3}
       propertyPath: m_textInfo.lineCount
-      value: 1
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 7373806083238310730, guid: 981ca9d76e9436c43a85842b1377bc90,
         type: 3}
       propertyPath: m_textInfo.pageCount
-      value: 1
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 7373806083238310730, guid: 981ca9d76e9436c43a85842b1377bc90,
         type: 3}
       propertyPath: m_textInfo.materialCount
-      value: 2
+      value: 1
       objectReference: {fileID: 0}
     - target: {fileID: 7373806083238310730, guid: 981ca9d76e9436c43a85842b1377bc90,
         type: 3}

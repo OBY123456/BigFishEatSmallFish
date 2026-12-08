@@ -49,7 +49,7 @@ Transform:
   m_GameObject: {fileID: 8598650563335895737}
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: 0, y: 0, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_LocalScale: {x: 0.75, y: 0.75, z: 0.75}
   m_Children:
   - {fileID: 959005916350263976}
   - {fileID: 6971478537403833461}
@@ -440,7 +440,7 @@ PrefabInstance:
     - target: {fileID: 7373806083238310730, guid: 981ca9d76e9436c43a85842b1377bc90,
         type: 3}
       propertyPath: m_firstOverflowCharacterIndex
-      value: -1
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 7373806083238310730, guid: 981ca9d76e9436c43a85842b1377bc90,
         type: 3}

@@ -15898,11 +15898,13 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   globalBaseSpeed: 5
+  levelSizeGrowth: 0.05
   npcFishScale: 1
   playerFishScale: 1
   lightningFishScale: 1
   giantFishScale: 1
   sharkFishScale: 1
+  sharkExtraScale: 2.15
   legacyFishScale: 1
   hasMigratedFishSizes: 1
   hasMigratedNpcDefaults: 1

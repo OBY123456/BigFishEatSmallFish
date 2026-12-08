@@ -22,16 +22,26 @@ public class FishManager : MonoBehaviour
 
     [Header("所有鱼的1级基础游动速度，其他等级在此速度上按比例递增")]
     public float globalBaseSpeed = 5f;
+
+    [Header("鱼大小：每升1级身长增加比例，0.05=每级+5%；")]
+    // [Range(0f, 0.5f)] public float levelSizeGrowth = 0.07f;
+    [SerializeField, Range(0f, 0.5f)] private float levelSizeGrowth = 0.05f;//暂时改私有,避免写进配置 JSON
+
     [Header("鱼大小：普通NPC尺寸倍率；F5鱼大小分组可实时调整")]
-    [Range(0f, 2f)] public float npcFishScale = 1f;
+    [Range(0f, 5f)] public float npcFishScale = 1f;
     [Header("鱼大小：玩家尺寸倍率")]
-    [Range(0f, 2f)] public float playerFishScale = 1f;
+    [Range(0f, 5f)] public float playerFishScale = 1f;
     [Header("鱼大小：闪电鱼尺寸倍率")]
-    [Range(0f, 2f)] public float lightningFishScale = 1f;
+    [Range(0f, 5f)] public float lightningFishScale = 1f;
     [Header("鱼大小：巨人鱼尺寸倍率")]
-    [Range(0f, 2f)] public float giantFishScale = 1f;
+    [Range(0f, 5f)] public float giantFishScale = 1f;
     [Header("鱼大小：鲨鱼尺寸倍率")]
-    [Range(0f, 2f)] public float sharkFishScale = 1f;
+    [Range(0f, 5f)] public float sharkFishScale = 1f;
+
+    [Header("鱼大小：鲨鱼尺寸额外补偿倍率")]
+    // [Range(0f, 3f)] public float sharkExtraScale = 2.15f;
+    [SerializeField, Range(0f, 3f)] private float sharkExtraScale = 2.15f;//暂时改私有,避免写进配置 JSON。与sharkFishScale功能重复，仅用于调试
+    
     [FormerlySerializedAs("globalFishScale")]
     [SerializeField, HideInInspector] private float legacyFishScale = 1f;
     [SerializeField, HideInInspector] private bool hasMigratedFishSizes;
@@ -2749,11 +2759,11 @@ public class FishManager : MonoBehaviour
     {
         npcSchoolsDirty = npcSchoolsDirty || HaveNpcSchoolSettingsChanged();
         playerDeathLevelLoss = Mathf.Max(0, playerDeathLevelLoss);
-        npcFishScale = Mathf.Clamp(npcFishScale, 0f, 2f);
-        playerFishScale = Mathf.Clamp(playerFishScale, 0f, 2f);
-        lightningFishScale = Mathf.Clamp(lightningFishScale, 0f, 2f);
-        giantFishScale = Mathf.Clamp(giantFishScale, 0f, 2f);
-        sharkFishScale = Mathf.Clamp(sharkFishScale, 0f, 2f);
+        npcFishScale = Mathf.Clamp(npcFishScale, 0f, 5f);
+        playerFishScale = Mathf.Clamp(playerFishScale, 0f, 5f);
+        lightningFishScale = Mathf.Clamp(lightningFishScale, 0f, 5f);
+        giantFishScale = Mathf.Clamp(giantFishScale, 0f, 5f);
+        sharkFishScale = Mathf.Clamp(sharkFishScale, 0f, 5f);
         ApplyFishSizesToActiveFish();
         if (mainCamera != null) CalculateScreenBounds();
         nextNpcPopulationCheck = Mathf.Min(nextNpcPopulationCheck, Time.time + 0.1f);
@@ -2766,19 +2776,42 @@ public class FishManager : MonoBehaviour
         return fieldName == nameof(npcFishScale) || fieldName == nameof(playerFishScale) || fieldName == nameof(lightningFishScale) || fieldName == nameof(giantFishScale) || fieldName == nameof(sharkFishScale);
     }
 
+    /// <summary>
+    /// 尺寸倍率 = 类型倍率 × (1 + levelSizeGrowth) ^ 等级。
+    /// </summary>
     public float GetFishSizeScale(FishCore fish)
     {
+
         if (fish == null) return 1f;
-        if (fish.isPlayer) return Mathf.Clamp(playerFishScale, 0f, 2f);
-        if (fish.specialFishType == LightningFishType) return Mathf.Clamp(lightningFishScale, 0f, 2f);
-        if (fish.specialFishType == GiantFishType) return Mathf.Clamp(giantFishScale, 0f, 2f);
-        if (fish.specialFishType == SharkFishType) return Mathf.Clamp(sharkFishScale, 0f, 2f);
-        return Mathf.Clamp(npcFishScale, 0f, 2f);
+        //
+        // if (fish.isPlayer) return Mathf.Clamp(playerFishScale, 0f, 2f);
+        // if (fish.specialFishType == LightningFishType) return Mathf.Clamp(lightningFishScale, 0f, 2f);
+        // if (fish.specialFishType == GiantFishType) return Mathf.Clamp(giantFishScale, 0f, 2f);
+        // if (fish.specialFishType == SharkFishType) return Mathf.Clamp(sharkFishScale, 0f, 2f);
+        //
+        // return Mathf.Clamp(npcFishScale, 0f, 2f);
+
+        int level = Mathf.Clamp(fish.level, 1, FishCore.MaxLevel);
+        int exponent = fish.isPlayer ? level : level - 1; //玩家鱼比其他鱼体型大一级
+        float growth = Mathf.Pow(1f + Mathf.Max(0f, levelSizeGrowth), exponent);//等级成长倍率 = (1 + levelSizeGrowth) ^ 等级
+
+        float fishScale;
+
+        switch (fish.specialFishType)
+        {
+            case LightningFishType: fishScale = lightningFishScale; break;
+            case GiantFishType: fishScale = giantFishScale; break;
+            //case SharkFishType: fishScale = sharkFishScale; break;
+            case SharkFishType: fishScale = sharkFishScale * Mathf.Max(0f, sharkExtraScale); break;
+            default: fishScale = (fish.isPlayer ? playerFishScale : npcFishScale); break;
+        }
+
+        return Mathf.Clamp(fishScale * growth, 0f, 5f);
     }
 
     public void SetFishSizeParameter(string fieldName, float value)
     {
-        float scale = Mathf.Clamp(value, 0f, 2f);
+        float scale = Mathf.Clamp(value, 0f, 5f);
         switch (fieldName)
         {
             case nameof(npcFishScale): npcFishScale = scale; break;

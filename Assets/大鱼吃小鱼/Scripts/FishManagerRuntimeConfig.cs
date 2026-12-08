@@ -303,7 +303,8 @@ public class FishManagerRuntimeConfig : MonoBehaviour
             if (values.ContainsKey(scaleNames[i])) continue;
             JObject entry = new JObject();
             entry["name"] = scaleNames[i];
-            entry["value"] = Mathf.Clamp(scale, 0f, 2f);
+            // entry["value"] = Mathf.Clamp(scale, 0f, 2f);
+            entry["value"] = Mathf.Clamp(scale, 0f, 5f);
             entries.Add(entry);
         }
     }
@@ -516,10 +517,12 @@ public class FishManagerRuntimeConfig : MonoBehaviour
         // 五类鱼使用独立滑块，拖动时立即更新该类型；无需点击“应用修改”。
         if (type == typeof(float) && FishManager.IsFishSizeParameter(field.Name))
         {
-            float before = Mathf.Clamp((float)field.GetValue(manager), 0f, 2f);
+            // float before = Mathf.Clamp((float)field.GetValue(manager), 0f, 2f);
+            float before = Mathf.Clamp((float)field.GetValue(manager), 0f, 5f);
             GUILayout.BeginHorizontal();
             GUILayout.Label("实时大小", keyStyle, GUILayout.Width(62f));
-            float after = GUILayout.HorizontalSlider(before, 0f, 2f, GUILayout.ExpandWidth(true), GUILayout.MinWidth(100f));
+            // float after = GUILayout.HorizontalSlider(before, 0f, 2f, GUILayout.ExpandWidth(true), GUILayout.MinWidth(100f));
+            float after = GUILayout.HorizontalSlider(before, 0f, 5f, GUILayout.ExpandWidth(true), GUILayout.MinWidth(100f));
             GUILayout.Label(after.ToString("F2", CultureInfo.InvariantCulture), keyStyle, GUILayout.Width(52f));
             GUILayout.EndHorizontal();
 

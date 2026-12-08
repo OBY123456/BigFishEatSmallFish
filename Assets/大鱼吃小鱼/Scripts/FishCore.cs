@@ -114,7 +114,7 @@ public class FishCore : MonoBehaviour
             hasCachedOriginalRootLocalScale = true;
         }
 
-        float safeMultiplier = Mathf.Clamp(multiplier, 0f, 2f);
+        float safeMultiplier = Mathf.Clamp(multiplier, 0f, 5f);
         transform.localScale = originalRootLocalScale * safeMultiplier;
     }
 
