@@ -18,7 +18,7 @@
       "name": "initialNpcCount",
       "description": "玩家进场后的普通NPC目标数量（无人时约一半）",
       "type": "Int32",
-      "value": 20
+      "value": 5
     },
     {
       "name": "initialSpecialCount",
@@ -384,7 +384,7 @@
       "name": "darknessOpacity",
       "description": "疯狂海域黑暗叠加层的不透明度",
       "type": "Single",
-      "value": 0.72
+      "value": 0.5
     },
     {
       "name": "auroraEventDuration",
