@@ -13,7 +13,7 @@ public class FishManagerRuntimeConfig : MonoBehaviour
     private FishManager manager;
     private bool initialized;
     private bool panelVisible;
-    private FieldInfo[] configFields;
+    private ConfigField[] configFields;
     private readonly Dictionary<string, string> editText = new Dictionary<string, string>();
     private readonly Dictionary<string, string> originalText = new Dictionary<string, string>();
     private readonly Dictionary<string, bool> boolDraft = new Dictionary<string, bool>();
@@ -34,7 +34,30 @@ public class FishManagerRuntimeConfig : MonoBehaviour
     private GUIStyle inputStyle;
     private GUIStyle toggleStyle;
     private GUIStyle rowStyle;
-    private readonly string[] categories = { "全部", "鱼大小", "事件", "NPC/特殊鱼", "道具", "漩涡", "玩家/移动", "边界/相机", "资源" };
+    private readonly string[] categories = { "全部", "经验/等级", "玩家/移动", "鱼大小", "NPC/鱼群", "特殊鱼", "鲨鱼追逐", "道具生成", "道具效果", "漩涡", "黑暗事件", "其他事件", "外观/动画", "边界/相机", "界面", "资源" };
+    private readonly string[] scopes = { "全部对象", "全局设置", "玩家鱼", "普通NPC", "特殊鱼", "道具" };
+    private int selectedScope;
+    private readonly Dictionary<GameObject, string> instances = new Dictionary<GameObject, string>();
+    private readonly Dictionary<string, List<ConfigField>> profiles = new Dictionary<string, List<ConfigField>>();
+
+    private sealed class ConfigField
+    {
+        public FieldInfo Info;
+        public object Target;
+        public string Name;
+        public string Profile = "";
+        public string Label = "";
+        public string Category;
+        public bool HasOverride;
+        private object configuredValue;
+        public Type FieldType { get { return Info.FieldType; } }
+        public object GetValue(object unused) { return HasOverride ? configuredValue : Info.GetValue(Target); }
+        public void SetValue(object unused, object value)
+        {
+            if (Profile.Length == 0) Info.SetValue(Target, value);
+            else { configuredValue = value is Array ? ((Array)value).Clone() : value; HasOverride = true; }
+        }
+    }
 
     public void Initialize(FishManager target)
     {
@@ -69,34 +92,141 @@ public class FishManagerRuntimeConfig : MonoBehaviour
     {
         if (configFields != null || manager == null) return;
         FieldInfo[] source = typeof(FishManager).GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly);
-        List<FieldInfo> visible = new List<FieldInfo>();
+        Array.Sort(source, (a, b) => a.MetadataToken.CompareTo(b.MetadataToken));
+        List<ConfigField> visible = new List<ConfigField>();
         for (int i = 0; i < source.Length; i++)
         {
             if (Attribute.IsDefined(source[i], typeof(HideInInspector))) continue;
-            visible.Add(source[i]);
+            visible.Add(new ConfigField { Info = source[i], Target = manager, Name = source[i].Name, Category = GetGlobalCategory(source[i]) });
         }
-        visible.Sort((a, b) => a.MetadataToken.CompareTo(b.MetadataToken));
+        AddProfiles(visible, manager.PlayerFish, "PlayerFish", "玩家鱼");
+        AddProfiles(visible, manager.NPCFish, "NPCFish", "普通NPC");
+        AddProfiles(visible, manager.SpecialFish, "SpecialFish", "特殊鱼");
+        AddProfiles(visible, manager.Items, "Items", "道具");
         configFields = visible.ToArray();
+    }
+
+    private static string GetGlobalCategory(FieldInfo field)
+    {
+        if (!IsEditableType(field.FieldType)) return "资源";
+        string name = field.Name.ToLowerInvariant();
+        if (FishManager.IsFishSizeParameter(field.Name)) return "鱼大小";
+        if (name.Contains("threshold") || name.Contains("experience")) return "经验/等级";
+        if (name.Contains("darkness")) return "黑暗事件";
+        if (name.Contains("shark")) return "鲨鱼追逐";
+        if (name.Contains("vortex")) return "漩涡";
+        if (name.Contains("animation") || name.Contains("effectduration") || name.StartsWith("upgradeeffect")) return "外观/动画";
+        if (name.Contains("lightning") || name.Contains("giant") || name.Contains("specialfish") || name == "initialspecialcount" || name == "specialextraperaveragelevel") return "特殊鱼";
+        if (name.Contains("event") || name.Contains("madness") || name.Contains("aurora")) return "其他事件";
+        if (name.Contains("npc")) return "NPC/鱼群";
+        if (name.StartsWith("slowitem")) return "道具效果";
+        if (name.Contains("item")) return "道具生成";
+        if (name.Contains("debugpanel")) return "界面";
+        if (name.Contains("boundary") || name.Contains("bounds") || name.Contains("camera") || name.Contains("fishplane") || name.Contains("root") || name.Contains("padding")) return "边界/相机";
+        return "玩家/移动";
+    }
+
+    private void AddProfiles(List<ConfigField> fields, GameObject[] prefabs, string group, string label)
+    {
+        if (prefabs == null) return;
+        Type[] components = { typeof(FishCore), typeof(FishVisuals), typeof(AIChaseMovement), typeof(ItemBase) };
+        for (int slot = 0; slot < prefabs.Length; slot++)
+        {
+            GameObject prefab = prefabs[slot];
+            if (prefab == null) continue;
+            string profile = group + "[" + slot + "]";
+            List<ConfigField> entries = new List<ConfigField>();
+            profiles[profile] = entries;
+            for (int typeIndex = 0; typeIndex < components.Length; typeIndex++)
+            {
+                Type componentType = components[typeIndex];
+                Component component = prefab.GetComponent(componentType);
+                if (component == null) continue;
+                FieldInfo[] source = componentType.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly);
+                Array.Sort(source, (a, b) => a.MetadataToken.CompareTo(b.MetadataToken));
+                for (int i = 0; i < source.Length; i++)
+                {
+                    FieldInfo info = source[i];
+                    if (Attribute.IsDefined(info, typeof(HideInInspector)) || !IsEditableType(info.FieldType)) continue;
+                    if (componentType == typeof(FishCore) && info.Name != nameof(FishCore.invisibilityOpacity)) continue;
+                    if (componentType == typeof(ItemBase) && info.Name == nameof(ItemBase.type)) continue;
+                    string category = componentType == typeof(FishVisuals) ? "外观/动画" : (componentType == typeof(AIChaseMovement) ? "鲨鱼追逐" : "道具效果");
+                    ConfigField entry = new ConfigField { Info = info, Target = component, Name = profile + "." + componentType.Name + "." + info.Name, Profile = profile, Label = label + "[" + slot + "] " + prefab.name, Category = category };
+                    fields.Add(entry);
+                    entries.Add(entry);
+                }
+            }
+        }
+    }
+
+    public void RegisterFish(FishCore fish)
+    {
+        if (fish == null) return;
+        string profile = fish.isPlayer ? "PlayerFish[" + (Mathf.Clamp(fish.level, 1, FishCore.MaxLevel) - 1) + "]" : (fish.specialFishType >= 0 ? "SpecialFish[" + fish.specialFishType + "]" : "NPCFish[" + fish.npcPrefabSlot + "]");
+        RegisterInstance(fish.gameObject, profile);
+        AIChaseMovement chase = fish.GetComponent<AIChaseMovement>();
+        if (chase != null) chase.OnSpawnConfigured();
+    }
+
+    public void RegisterInstance(GameObject instance, string profile)
+    {
+        if (instance == null) return;
+        InitializeConfigFields();
+        instances[instance] = profile;
+        ApplyProfile(instance, profile, true);
+    }
+
+    public void ForgetInstance(GameObject instance)
+    {
+        if (instance != null) instances.Remove(instance);
+    }
+
+    private void ApplyProfile(GameObject instance, string profile, bool resetDefaults = false)
+    {
+        List<ConfigField> fields;
+        if (!profiles.TryGetValue(profile, out fields)) return;
+        for (int i = 0; i < fields.Count; i++)
+        {
+            ConfigField field = fields[i];
+            if (!field.HasOverride && !resetDefaults) continue;
+            Component component = instance.GetComponent(field.Info.DeclaringType);
+            if (component == null) continue;
+            object value = field.GetValue(null);
+            field.Info.SetValue(component, value is Array ? ((Array)value).Clone() : value);
+        }
+    }
+
+    public void ApplyToRegisteredInstances()
+    {
+        List<GameObject> stale = new List<GameObject>();
+        foreach (KeyValuePair<GameObject, string> pair in instances)
+        {
+            if (pair.Key == null || !pair.Key.activeInHierarchy) { stale.Add(pair.Key); continue; }
+            ApplyProfile(pair.Key, pair.Value);
+        }
+        for (int i = 0; i < stale.Count; i++) instances.Remove(stale[i]);
     }
 
     private static bool IsEditableType(Type type)
     {
-        return type == typeof(float) || type == typeof(int) || type == typeof(bool) || type == typeof(KeyCode) || type == typeof(Vector3);
+        return type == typeof(float) || type == typeof(int) || type == typeof(bool) || type.IsEnum || type == typeof(Vector2) || type == typeof(Vector3) || type == typeof(Color) || type == typeof(int[]) || type == typeof(float[]);
     }
 
-    private static string GetFieldDescription(FieldInfo field)
+    private static string GetFieldDescription(ConfigField field)
     {
-        HeaderAttribute header = Attribute.GetCustomAttribute(field, typeof(HeaderAttribute)) as HeaderAttribute;
-        TooltipAttribute tooltip = Attribute.GetCustomAttribute(field, typeof(TooltipAttribute)) as TooltipAttribute;
+        HeaderAttribute header = Attribute.GetCustomAttribute(field.Info, typeof(HeaderAttribute)) as HeaderAttribute;
+        TooltipAttribute tooltip = Attribute.GetCustomAttribute(field.Info, typeof(TooltipAttribute)) as TooltipAttribute;
         string description = header != null ? header.header : field.Name;
         if (tooltip != null && !string.IsNullOrEmpty(tooltip.tooltip)) description += "（" + tooltip.tooltip + "）";
-        return description;
+        if (field.Info.DeclaringType == typeof(AIChaseMovement) && field.Info.Name == nameof(AIChaseMovement.chaseDuration)) description += "（新生成时生效）";
+        if (field.Info.DeclaringType == typeof(ItemBase)) description += "（下次拾取时采用）";
+        return field.Label.Length == 0 ? description : field.Label + " / " + description;
     }
 
-    // 输入框统一显示两位小数；底层float和保存的JSON仍保留实际精度。
+    // 保留小概率参数所需的小数位；保存时仍使用底层float的完整值。
     private static string FormatFloat(float value)
     {
-        return value.ToString("F2", CultureInfo.InvariantCulture);
+        return value.ToString("0.######", CultureInfo.InvariantCulture);
     }
 
     private static string FormatValue(object value, Type type)
@@ -116,23 +246,41 @@ public class FishManagerRuntimeConfig : MonoBehaviour
         if (manager == null || configFields == null) return;
         for (int i = 0; i < configFields.Length; i++)
         {
-            FieldInfo field = configFields[i];
+            ConfigField field = configFields[i];
             if (!IsEditableType(field.FieldType)) continue;
             object value = field.GetValue(manager);
-            if (field.FieldType == typeof(bool))
+            if (field.FieldType == typeof(bool)) boolDraft[field.Name] = (bool)value;
+            else if (IsVector(field.FieldType))
             {
-                boolDraft[field.Name] = (bool)value;
+                float[] parts = GetVectorParts(value);
+                string[] labels = GetVectorLabels(field.FieldType);
+                for (int part = 0; part < parts.Length; part++) editText[field.Name + "." + labels[part]] = FormatFloat(parts[part]);
             }
-            else if (field.FieldType == typeof(Vector3))
+            else if (field.FieldType.IsArray)
             {
-                Vector3 vector = (Vector3)value;
-                editText[field.Name + ".x"] = FormatFloat(vector.x);
-                editText[field.Name + ".y"] = FormatFloat(vector.y);
-                editText[field.Name + ".z"] = FormatFloat(vector.z);
+                Array array = value as Array;
+                if (array == null) continue;
+                for (int index = 0; index < array.Length; index++) editText[field.Name + "[" + index + "]"] = FormatValue(array.GetValue(index), field.FieldType.GetElementType());
             }
             else editText[field.Name] = FormatValue(value, field.FieldType);
         }
         foreach (KeyValuePair<string, string> pair in editText) originalText[pair.Key] = pair.Value;
+    }
+
+    private static bool IsVector(Type type) { return type == typeof(Vector2) || type == typeof(Vector3) || type == typeof(Color); }
+    private static string[] GetVectorLabels(Type type) { return type == typeof(Color) ? new string[] { "r", "g", "b", "a" } : (type == typeof(Vector2) ? new string[] { "x", "y" } : new string[] { "x", "y", "z" }); }
+    private static float[] GetVectorParts(object value)
+    {
+        if (value is Color) { Color c = (Color)value; return new float[] { c.r, c.g, c.b, c.a }; }
+        if (value is Vector2) { Vector2 v = (Vector2)value; return new float[] { v.x, v.y }; }
+        Vector3 vector = (Vector3)value;
+        return new float[] { vector.x, vector.y, vector.z };
+    }
+    private static object MakeVector(Type type, float[] parts)
+    {
+        if (type == typeof(Color)) return new Color(Mathf.Clamp01(parts[0]), Mathf.Clamp01(parts[1]), Mathf.Clamp01(parts[2]), Mathf.Clamp01(parts[3]));
+        if (type == typeof(Vector2)) return new Vector2(parts[0], parts[1]);
+        return new Vector3(parts[0], parts[1], parts[2]);
     }
 
     private static bool TryParseFloat(string source, out float value)
@@ -141,21 +289,21 @@ public class FishManagerRuntimeConfig : MonoBehaviour
         return parsed && !float.IsNaN(value) && !float.IsInfinity(value);
     }
 
-    private static object ClampFieldValue(FieldInfo field, object value)
+    private static object ClampFieldValue(ConfigField field, object value)
     {
-        if (field.FieldType != typeof(float) && field.FieldType != typeof(int)) return value;
-        float number = Convert.ToSingle(value, CultureInfo.InvariantCulture);
-        RangeAttribute range = Attribute.GetCustomAttribute(field, typeof(RangeAttribute)) as RangeAttribute;
-        MinAttribute minimum = Attribute.GetCustomAttribute(field, typeof(MinAttribute)) as MinAttribute;
-        if (range != null) number = Mathf.Clamp(number, range.min, range.max);
-        if (minimum != null) number = Mathf.Max(number, minimum.min);
-        return field.FieldType == typeof(int) ? (object)Mathf.RoundToInt(number) : number;
+        if (!(value is float) && !(value is int)) return value;
+        double number = Convert.ToDouble(value, CultureInfo.InvariantCulture);
+        RangeAttribute range = Attribute.GetCustomAttribute(field.Info, typeof(RangeAttribute)) as RangeAttribute;
+        MinAttribute minimum = Attribute.GetCustomAttribute(field.Info, typeof(MinAttribute)) as MinAttribute;
+        if (range != null) number = Math.Max(range.min, Math.Min(range.max, number));
+        if (minimum != null) number = Math.Max(number, minimum.min);
+        return value is int ? (object)(int)Math.Max(int.MinValue, Math.Min(int.MaxValue, Math.Round(number))) : (float)number;
     }
 
-    private static bool TryReadJsonValue(FieldInfo field, JToken token, out object value)
+    private static bool TryReadJsonValue(ConfigField field, JToken token, out object value)
     {
         value = null;
-        if (token == null) return false;
+        if (token == null || token.Type == JTokenType.Null) return false;
         Type type = field.FieldType;
         if (type == typeof(bool))
         {
@@ -178,32 +326,66 @@ public class FishManagerRuntimeConfig : MonoBehaviour
             value = ClampFieldValue(field, parsed);
             return true;
         }
-        if (type == typeof(KeyCode))
+        if (type.IsEnum)
         {
-            try { value = (KeyCode)Enum.Parse(typeof(KeyCode), token.ToString(), true); return true; }
+            try
+            {
+                object parsed = Enum.Parse(type, token.ToString(), true);
+                if (!Enum.IsDefined(type, parsed)) return false;
+                value = parsed;
+                return true;
+            }
             catch { return false; }
         }
-        if (type == typeof(Vector3))
+        if (IsVector(type))
         {
             JObject vector = token as JObject;
             if (vector == null) return false;
-            float x, y, z;
-            if (!TryParseFloat(vector["x"] != null ? vector["x"].ToString() : "", out x) || !TryParseFloat(vector["y"] != null ? vector["y"].ToString() : "", out y) || !TryParseFloat(vector["z"] != null ? vector["z"].ToString() : "", out z)) return false;
-            value = new Vector3(x, y, z);
+            string[] labels = GetVectorLabels(type);
+            float[] parts = new float[labels.Length];
+            for (int i = 0; i < parts.Length; i++) if (!TryParseFloat(vector[labels[i]] != null ? vector[labels[i]].ToString() : "", out parts[i])) return false;
+            value = MakeVector(type, parts);
+            return true;
+        }
+        if (type == typeof(int[]) || type == typeof(float[]))
+        {
+            JArray entries = token as JArray;
+            Array current = field.GetValue(null) as Array;
+            if (entries == null || current == null || entries.Count != current.Length) return false;
+            Array result = Array.CreateInstance(type.GetElementType(), entries.Count);
+            for (int i = 0; i < entries.Count; i++)
+            {
+                if (type == typeof(int[]))
+                {
+                    int parsed;
+                    if (!int.TryParse(entries[i].ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out parsed)) return false;
+                    result.SetValue(ClampFieldValue(field, parsed), i);
+                }
+                else
+                {
+                    float parsed;
+                    if (!TryParseFloat(entries[i].ToString(), out parsed)) return false;
+                    result.SetValue(ClampFieldValue(field, parsed), i);
+                }
+            }
+            value = result;
             return true;
         }
         return false;
     }
 
-    private JToken WriteJsonValue(FieldInfo field)
+    private JToken WriteJsonValue(ConfigField field)
     {
         object value = field.GetValue(manager);
-        if (field.FieldType == typeof(Vector3))
+        if (IsVector(field.FieldType))
         {
-            Vector3 vector = (Vector3)value;
-            return new JObject { ["x"] = vector.x, ["y"] = vector.y, ["z"] = vector.z };
+            float[] parts = GetVectorParts(value);
+            string[] labels = GetVectorLabels(field.FieldType);
+            JObject vector = new JObject();
+            for (int i = 0; i < parts.Length; i++) vector[labels[i]] = parts[i];
+            return vector;
         }
-        if (field.FieldType == typeof(KeyCode)) return new JValue(value.ToString());
+        if (field.FieldType.IsEnum) return new JValue(value.ToString());
         return JToken.FromObject(value);
     }
 
@@ -246,18 +428,20 @@ public class FishManagerRuntimeConfig : MonoBehaviour
             JArray parameters = new JArray();
             for (int i = 0; i < configFields.Length; i++)
             {
-                FieldInfo field = configFields[i];
+                ConfigField field = configFields[i];
                 if (!IsEditableType(field.FieldType)) continue;
                 JObject parameter = new JObject();
                 parameter["name"] = field.Name;
                 parameter["description"] = GetFieldDescription(field);
                 parameter["type"] = field.FieldType.Name;
+                parameter["category"] = field.Category;
+                parameter["target"] = field.Profile.Length == 0 ? "全局" : field.Profile;
                 parameter["value"] = WriteJsonValue(field);
                 parameters.Add(parameter);
             }
             JObject document = new JObject();
-            document["version"] = 3;
-            document["note"] = "文件扩展名为.txt，内容仍是JSON；修改value即可。Prefab、数组、Transform、Camera引用只在Inspector绑定。";
+            document["version"] = 5;
+            document["note"] = "文件扩展名为.txt，内容仍是JSON；支持数值、数值数组、向量和颜色。带预制体槽位的键只修改对应实例，Prefab资源引用仍由Inspector绑定。";
             document["parameters"] = parameters;
             string path = GetConfigPath();
             Directory.CreateDirectory(Path.GetDirectoryName(path));
@@ -278,6 +462,19 @@ public class FishManagerRuntimeConfig : MonoBehaviour
     {
         int version;
         if (!int.TryParse(document["version"] != null ? document["version"].ToString() : "1", out version)) version = 1;
+        if (version < 5)
+        {
+            foreach (JToken entry in entries)
+            {
+                if (!(entry is JObject) || entry["name"] == null || entry["name"].ToString() != nameof(FishManager.levelThresholds)) continue;
+                JArray oldThresholds = entry["value"] as JArray;
+                int first;
+                if (oldThresholds == null || (oldThresholds.Count != 9 && oldThresholds.Count != 10) || !int.TryParse(oldThresholds[0].ToString(), out first) || first != 0) continue;
+                JArray thresholds = new JArray();
+                for (int index = 1; index <= FishCore.MaxLevel - 1; index++) thresholds.Add(oldThresholds[index].DeepClone());
+                entry["value"] = thresholds;
+            }
+        }
         if (version >= 3) return;
         foreach (JToken entry in entries)
         {
@@ -317,7 +514,7 @@ public class FishManagerRuntimeConfig : MonoBehaviour
             if (entries == null) throw new Exception("JSON缺少parameters数组");
             MigrateLegacyConfig(document, entries);
             InitializeConfigFields();
-            Dictionary<string, FieldInfo> lookup = new Dictionary<string, FieldInfo>();
+            Dictionary<string, ConfigField> lookup = new Dictionary<string, ConfigField>();
             for (int i = 0; i < configFields.Length; i++)
                 if (IsEditableType(configFields[i].FieldType)) lookup[configFields[i].Name] = configFields[i];
 
@@ -327,7 +524,7 @@ public class FishManagerRuntimeConfig : MonoBehaviour
             {
                 if (!(entry is JObject)) { rejected++; continue; }
                 string name = entry["name"] != null ? entry["name"].ToString() : "";
-                FieldInfo field;
+                ConfigField field;
                 if (!lookup.TryGetValue(name, out field)) continue;
                 object value;
                 if (!TryReadJsonValue(field, entry["value"], out value))
@@ -356,75 +553,75 @@ public class FishManagerRuntimeConfig : MonoBehaviour
     private bool ApplyEdits()
     {
         InitializeConfigFields();
-        Dictionary<FieldInfo, object> changes = new Dictionary<FieldInfo, object>();
+        Dictionary<ConfigField, object> changes = new Dictionary<ConfigField, object>();
         List<string> invalid = new List<string>();
         for (int i = 0; i < configFields.Length; i++)
         {
-            FieldInfo field = configFields[i];
-            if (!IsEditableType(field.FieldType)) continue;
-            if (field.FieldType == typeof(bool))
+            ConfigField field = configFields[i];
+            Type type = field.FieldType;
+            if (!IsEditableType(type)) continue;
+            if (type == typeof(bool))
             {
-                if (dirtyFields.Contains(field.Name) && boolDraft.ContainsKey(field.Name))
-                    changes[field] = boolDraft[field.Name];
+                if (dirtyFields.Contains(field.Name) && boolDraft.ContainsKey(field.Name)) changes[field] = boolDraft[field.Name];
                 continue;
             }
-            if (field.FieldType == typeof(Vector3))
+            if (IsVector(type))
             {
-                Vector3 current = (Vector3)field.GetValue(manager);
+                float[] parts = GetVectorParts(field.GetValue(manager));
+                string[] labels = GetVectorLabels(type);
                 bool changed = false;
-                float component;
-                string xKey = field.Name + ".x";
-                string yKey = field.Name + ".y";
-                string zKey = field.Name + ".z";
-                if (dirtyFields.Contains(xKey))
+                for (int part = 0; part < parts.Length; part++)
                 {
-                    if (TryParseFloat(GetEditText(xKey), out component)) { current.x = component; changed = true; }
-                    else invalid.Add(xKey);
+                    string key = field.Name + "." + labels[part];
+                    if (!dirtyFields.Contains(key)) continue;
+                    float parsed;
+                    if (TryParseFloat(GetEditText(key), out parsed)) { parts[part] = parsed; changed = true; }
+                    else invalid.Add(key);
                 }
-                if (dirtyFields.Contains(yKey))
+                if (changed) changes[field] = MakeVector(type, parts);
+                continue;
+            }
+            if (type.IsArray)
+            {
+                Array current = field.GetValue(manager) as Array;
+                if (current == null) continue;
+                Array edited = (Array)current.Clone();
+                bool changed = false;
+                for (int index = 0; index < edited.Length; index++)
                 {
-                    if (TryParseFloat(GetEditText(yKey), out component)) { current.y = component; changed = true; }
-                    else invalid.Add(yKey);
+                    string key = field.Name + "[" + index + "]";
+                    if (!dirtyFields.Contains(key)) continue;
+                    if (type == typeof(int[]))
+                    {
+                        int parsed;
+                        if (!int.TryParse(GetEditText(key), NumberStyles.Integer, CultureInfo.InvariantCulture, out parsed)) { invalid.Add(key); continue; }
+                        edited.SetValue(ClampFieldValue(field, parsed), index);
+                    }
+                    else
+                    {
+                        float parsed;
+                        if (!TryParseFloat(GetEditText(key), out parsed)) { invalid.Add(key); continue; }
+                        edited.SetValue(ClampFieldValue(field, parsed), index);
+                    }
+                    changed = true;
                 }
-                if (dirtyFields.Contains(zKey))
-                {
-                    if (TryParseFloat(GetEditText(zKey), out component)) { current.z = component; changed = true; }
-                    else invalid.Add(zKey);
-                }
-                if (changed) changes[field] = current;
+                if (changed) changes[field] = edited;
                 continue;
             }
             if (!dirtyFields.Contains(field.Name)) continue;
-            string input = GetEditText(field.Name);
-            object value = null;
-            if (field.FieldType == typeof(float))
-            {
-                float parsed;
-                if (TryParseFloat(input, out parsed)) value = ClampFieldValue(field, parsed);
-            }
-            else if (field.FieldType == typeof(int))
-            {
-                int parsed;
-                if (int.TryParse(input, NumberStyles.Integer, CultureInfo.InvariantCulture, out parsed)) value = ClampFieldValue(field, parsed);
-            }
-            else if (field.FieldType == typeof(KeyCode))
-            {
-                try { value = (KeyCode)Enum.Parse(typeof(KeyCode), input, true); }
-                catch { }
-            }
-            if (value == null) invalid.Add(field.Name);
-            else changes[field] = value;
+            object value;
+            if (TryReadJsonValue(field, new JValue(GetEditText(field.Name)), out value)) changes[field] = value;
+            else invalid.Add(field.Name);
         }
-
         if (invalid.Count > 0)
         {
             statusText = "参数格式有误，请检查：" + string.Join("、", invalid.ToArray());
             return false;
         }
-        foreach (KeyValuePair<FieldInfo, object> change in changes) change.Key.SetValue(manager, change.Value);
+        foreach (KeyValuePair<ConfigField, object> change in changes) change.Key.SetValue(manager, change.Value);
         manager.NotifyRuntimeConfigApplied();
         RebuildEditTexts();
-        statusText = changes.Count > 0 ? "已应用 " + changes.Count + " 项修改。" : "没有待应用的输入；当前参数未改变。";
+        statusText = changes.Count > 0 ? "已应用 " + changes.Count + " 项修改；持续时间类参数在下一次触发或生成时使用。" : "没有待应用的输入；当前参数未改变。";
         return true;
     }
 
@@ -508,81 +705,69 @@ public class FishManagerRuntimeConfig : MonoBehaviour
         return Mathf.Max(style.lineHeight + 2f, style.CalcHeight(new GUIContent(text), safeWidth) + 5f);
     }
 
-    private void DrawConfigEditor(FieldInfo field, float availableWidth)
+    private void DrawConfigEditor(ConfigField field, float availableWidth)
     {
         Type type = field.FieldType;
         float safeWidth = Mathf.Max(90f, availableWidth);
-
-        // 五类鱼使用独立滑块，拖动时立即更新该类型；无需点击“应用修改”。
-        if (type == typeof(float) && FishManager.IsFishSizeParameter(field.Name))
+        if (field.Profile.Length == 0 && type == typeof(float) && (FishManager.IsFishSizeParameter(field.Name) || field.Name == nameof(FishManager.darknessOpacity)))
         {
-            float before = Mathf.Clamp((float)field.GetValue(manager), 0f, 2f);
+            bool size = FishManager.IsFishSizeParameter(field.Name);
+            float before = Mathf.Clamp((float)field.GetValue(manager), 0f, size ? 2f : 1f);
             GUILayout.BeginHorizontal();
-            GUILayout.Label("实时大小", keyStyle, GUILayout.Width(62f));
-            float after = GUILayout.HorizontalSlider(before, 0f, 2f, GUILayout.ExpandWidth(true), GUILayout.MinWidth(100f));
-            GUILayout.Label(after.ToString("F2", CultureInfo.InvariantCulture), keyStyle, GUILayout.Width(52f));
+            GUILayout.Label(size ? "实时大小" : "实时暗度", keyStyle, GUILayout.Width(62f));
+            float after = GUILayout.HorizontalSlider(before, 0f, size ? 2f : 1f, GUILayout.ExpandWidth(true), GUILayout.MinWidth(90f));
+            GUILayout.Label(after.ToString("F2", CultureInfo.InvariantCulture), keyStyle, GUILayout.Width(48f));
             GUILayout.EndHorizontal();
-
             if (!Mathf.Approximately(after, before))
             {
-                manager.SetFishSizeParameter(field.Name, after);
+                if (size) manager.SetFishSizeParameter(field.Name, after);
+                else { manager.darknessOpacity = after; manager.RefreshDarknessAppearance(); }
                 string formatted = FormatFloat((float)field.GetValue(manager));
                 editText[field.Name] = formatted;
                 originalText[field.Name] = formatted;
                 dirtyFields.Remove(field.Name);
-                statusText = GetFieldDescription(field) + " 已实时调整为 " + formatted + "；点击“应用并保存TXT”可保存设置。";
+                statusText = "已实时调整；点击“应用并保存TXT”可保留设置。";
             }
+            if (!size) GUILayout.Label("0：无遮罩，最亮；1：遮罩最深。颜色的A也会影响最终暗度。", keyStyle);
             return;
         }
-
         if (type == typeof(bool))
         {
             bool before = boolDraft.ContainsKey(field.Name) ? boolDraft[field.Name] : (bool)field.GetValue(manager);
             bool after = GUILayout.Toggle(before, before ? "开启" : "关闭", toggleStyle, GUILayout.Width(Mathf.Min(130f, safeWidth)), GUILayout.MinHeight(27f));
-            if (after != before)
-            {
-                boolDraft[field.Name] = after;
-                dirtyFields.Add(field.Name);
-            }
+            if (after != before) { boolDraft[field.Name] = after; dirtyFields.Add(field.Name); }
         }
-        else if (type == typeof(Vector3))
+        else if (IsVector(type))
         {
-            if (availableWidth < 260f)
+            string[] labels = GetVectorLabels(type);
+            for (int part = 0; part < labels.Length; part++)
             {
                 GUILayout.BeginHorizontal();
-                GUILayout.Label("X", keyStyle, GUILayout.Width(18f));
-                DrawTextInput(field.Name + ".x", GUILayout.ExpandWidth(true), GUILayout.MinHeight(27f));
-                GUILayout.EndHorizontal();
-                GUILayout.BeginHorizontal();
-                GUILayout.Label("Y", keyStyle, GUILayout.Width(18f));
-                DrawTextInput(field.Name + ".y", GUILayout.ExpandWidth(true), GUILayout.MinHeight(27f));
-                GUILayout.EndHorizontal();
-                GUILayout.BeginHorizontal();
-                GUILayout.Label("Z", keyStyle, GUILayout.Width(18f));
-                DrawTextInput(field.Name + ".z", GUILayout.ExpandWidth(true), GUILayout.MinHeight(27f));
+                GUILayout.Label(labels[part].ToUpperInvariant(), keyStyle, GUILayout.Width(24f));
+                DrawTextInput(field.Name + "." + labels[part], GUILayout.Width(Mathf.Min(140f, safeWidth - 35f)), GUILayout.MinHeight(27f));
                 GUILayout.EndHorizontal();
             }
-            else
-            {
-                float axisWidth = Mathf.Clamp((availableWidth - 65f) / 3f, 48f, 110f);
-                GUILayout.BeginHorizontal();
-                GUILayout.Label("X", keyStyle, GUILayout.Width(12f));
-                DrawTextInput(field.Name + ".x", GUILayout.Width(axisWidth), GUILayout.MinHeight(27f));
-                GUILayout.Label("Y", keyStyle, GUILayout.Width(12f));
-                DrawTextInput(field.Name + ".y", GUILayout.Width(axisWidth), GUILayout.MinHeight(27f));
-                GUILayout.Label("Z", keyStyle, GUILayout.Width(12f));
-                DrawTextInput(field.Name + ".z", GUILayout.Width(axisWidth), GUILayout.MinHeight(27f));
-                GUILayout.EndHorizontal();
-            }
+            if (type == typeof(Color)) GUILayout.Label("R/G/B/A：0至1，A为透明度。", keyStyle);
         }
-        else if (IsEditableType(type))
+        else if (type.IsArray)
         {
-            float fieldWidth = Mathf.Min(220f, safeWidth);
-            DrawTextInput(field.Name, GUILayout.Width(fieldWidth), GUILayout.MinHeight(27f));
+            Array array = field.GetValue(manager) as Array;
+            if (array == null) return;
+            bool experience = field.Info.Name == nameof(FishManager.levelThresholds);
+            for (int index = 0; index < array.Length; index++)
+            {
+                GUILayout.BeginHorizontal();
+                string label = experience ? (index + 1) + " → " + (index + 2) + "级" : "第" + index + "项";
+                GUILayout.Label(label, keyStyle, GUILayout.Width(92f));
+                DrawTextInput(field.Name + "[" + index + "]", GUILayout.Width(Mathf.Min(140f, Mathf.Max(40f, safeWidth - 105f))), GUILayout.MinHeight(27f));
+                GUILayout.EndHorizontal();
+            }
+            if (experience) GUILayout.Label("每项是该次升级需要的经验；升级后经验清零，9级封顶。", keyStyle);
         }
+        else if (IsEditableType(type)) DrawTextInput(field.Name, GUILayout.Width(Mathf.Min(220f, safeWidth)), GUILayout.MinHeight(27f));
     }
 
-    private void DrawConfigField(FieldInfo field)
+    private void DrawConfigField(ConfigField field)
     {
         string description = GetFieldDescription(field);
         Type type = field.FieldType;
@@ -622,40 +807,21 @@ public class FishManagerRuntimeConfig : MonoBehaviour
             float keyWidth = Mathf.Min(320f, width * 0.48f);
             GUILayout.Label(field.Name, keyStyle, GUILayout.Width(keyWidth), GUILayout.MinHeight(GetLabelHeight(keyStyle, field.Name, keyWidth)));
             GUILayout.FlexibleSpace();
+            GUILayout.BeginVertical(GUILayout.ExpandWidth(true));
             DrawConfigEditor(field, width - keyWidth - 12f);
+            GUILayout.EndVertical();
             GUILayout.EndHorizontal();
         }
         GUILayout.EndVertical();
     }
 
-    private bool MatchesCategory(FieldInfo field)
+    private bool MatchesCategory(ConfigField field)
     {
-        if (selectedCategory == 0) return true;
-        string category = categories[Mathf.Clamp(selectedCategory, 0, categories.Length - 1)];
-        bool sizeField = FishManager.IsFishSizeParameter(field.Name);
-        if (category == "鱼大小") return sizeField;
-        if (sizeField) return false;
-        string lower = field.Name.ToLowerInvariant();
-        if (category == "资源") return !IsEditableType(field.FieldType);
-        if (category == "事件") return lower.Contains("event") || lower.Contains("madness") || lower.Contains("aurora") || lower.Contains("darkness") || lower.Contains("refreshmultiplier") || lower == "firstspecialeventtype";
-        if (category == "NPC/特殊鱼") return lower.Contains("npc") || lower.Contains("specialfish") || lower.Contains("shark") || lower.Contains("lightning") || lower.Contains("giant");
-        if (category == "道具") return lower.Contains("item") || lower.Contains("shield");
-        if (category == "漩涡") return lower.Contains("vortex");
-        if (category == "玩家/移动") return lower.Contains("player") || lower.Contains("boost") || lower.Contains("levelspeed") || lower.Contains("globalbasespeed") || lower.Contains("keyboard");
-        if (category == "边界/相机") return lower.Contains("boundary") || lower.Contains("bounds") || lower.Contains("camera") || lower.Contains("fishplane") || lower.Contains("root") || lower.Contains("padding") || lower.Contains("debugpanelscale");
-        return true;
-    }
-
-    private void DrawCategoryRow(int startIndex, int count)
-    {
-        GUILayout.BeginHorizontal();
-        for (int i = startIndex; i < startIndex + count && i < categories.Length; i++)
-        {
-            int categoryIndex = i;
-            if (GUILayout.Button(categories[i], buttonStyle, GUILayout.ExpandWidth(true), GUILayout.MinHeight(32f)))
-                selectedCategory = categoryIndex;
-        }
-        GUILayout.EndHorizontal();
+        if (selectedCategory != 0 && field.Category != categories[Mathf.Clamp(selectedCategory, 0, categories.Length - 1)]) return false;
+        if (selectedScope == 0) return true;
+        if (selectedScope == 1) return field.Profile.Length == 0;
+        string group = selectedScope == 2 ? "PlayerFish[" : (selectedScope == 3 ? "NPCFish[" : (selectedScope == 4 ? "SpecialFish[" : "Items["));
+        return field.Profile.StartsWith(group, StringComparison.Ordinal);
     }
 
     private void OnGUI()
@@ -664,7 +830,7 @@ public class FishManagerRuntimeConfig : MonoBehaviour
         InitializeConfigFields();
         InitializeStyles();
 
-        float autoScale = Mathf.Clamp(Mathf.Min(Screen.width / 1920f, Screen.height / 540f), 1f, 2.4f);
+        float autoScale = Mathf.Clamp(Mathf.Min(Screen.width / 1920f, Screen.height / 1080f), 1f, 2.4f);
         float scale = Mathf.Clamp(autoScale * Mathf.Clamp(manager.debugPanelScale, 0.5f, 3f), 0.75f, 2.4f);
         Matrix4x4 oldMatrix = GUI.matrix;
         int oldDepth = GUI.depth;
@@ -694,26 +860,29 @@ public class FishManagerRuntimeConfig : MonoBehaviour
 
         GUILayout.Label(statusText, statusStyle);
         GUILayout.Label("TXT配置位置（文件内容仍为JSON）: " + GetConfigPath(), keyStyle);
-        GUILayout.Label("数值/开关/按键/Vector3可保存；Prefab、数组、Transform、Camera请在Inspector设置。", keyStyle);
+        GUILayout.Label("全局与各鱼种/道具独立设置；支持数值数组、向量和颜色。速度/明暗等实时应用，持续时间在下次触发时生效。", keyStyle);
         GUILayout.BeginHorizontal();
         GUILayout.Label("查找：", descriptionStyle, GUILayout.Width(46f));
         searchText = GUILayout.TextField(searchText, inputStyle, GUILayout.ExpandWidth(true), GUILayout.MinHeight(27f));
         GUILayout.EndHorizontal();
 
-        // 分类按钮拆成两行，每行最多4个，确保长标签有足够空间。
-        DrawCategoryRow(0, 4);
-        DrawCategoryRow(4, 4);
-        DrawCategoryRow(8, 1);
+        GUILayout.Label("作用对象", keyStyle);
+        selectedScope = GUILayout.SelectionGrid(selectedScope, scopes, descriptionWidth >= 650f ? 6 : 3, buttonStyle, GUILayout.MinHeight(descriptionWidth >= 650f ? 28f : 56f));
+        int columns = descriptionWidth >= 650f ? 4 : 3;
+        selectedCategory = GUILayout.SelectionGrid(selectedCategory, categories, columns, buttonStyle, GUILayout.MinHeight(((categories.Length + columns - 1) / columns) * 28f));
 
         scrollPosition = GUILayout.BeginScrollView(scrollPosition, GUILayout.ExpandHeight(true));
+        int shown = 0;
         for (int i = 0; i < configFields.Length; i++)
         {
-            FieldInfo field = configFields[i];
+            ConfigField field = configFields[i];
             string description = GetFieldDescription(field);
             if (!MatchesCategory(field)) continue;
             if (!string.IsNullOrEmpty(searchText) && field.Name.IndexOf(searchText, StringComparison.OrdinalIgnoreCase) < 0 && description.IndexOf(searchText, StringComparison.OrdinalIgnoreCase) < 0) continue;
             DrawConfigField(field);
+            shown++;
         }
+        if (shown == 0) GUILayout.Label("当前没有匹配的参数，请切换分类、作用对象或清空查找。", descriptionStyle);
         GUILayout.EndScrollView();
         GUILayout.EndArea();
         GUI.matrix = oldMatrix;

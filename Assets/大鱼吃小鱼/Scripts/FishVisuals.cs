@@ -435,8 +435,7 @@ public class FishVisuals : MonoBehaviour
         else if (level >= FishCore.MaxLevel) levelText.text = $"{playerName}_{level}级";
         else
         {
-            int index = Mathf.Clamp(level, 1, FishCore.LevelThresholds.Length - 1);
-            int required = Mathf.Max(1, FishCore.LevelThresholds[index]);
+            int required = FishCore.GetRequiredExperience(level);
             levelText.text = $"{playerName}_{level}级_{Mathf.Max(0, experience)}/{required}";
         }
         levelText.ForceMeshUpdate();

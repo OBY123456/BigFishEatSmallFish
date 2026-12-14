@@ -1,419 +1,1093 @@
 {
-  "version": 1,
-  "note": "文件扩展名为.txt，内容仍是JSON；修改value即可。Prefab、数组、Transform、Camera引用只在Inspector绑定。",
+  "version": 4,
+  "note": "文件扩展名为.txt，内容仍是JSON；支持数值、数值数组、向量和颜色。带预制体槽位的键只修改对应实例，Prefab资源引用仍由Inspector绑定。",
   "parameters": [
+    {
+      "name": "levelThresholds",
+      "description": "各级升级所需经验；下标0占位，1代表1升2；9级封顶，末尾预留值保留",
+      "type": "Int32[]",
+      "category": "经验/等级",
+      "target": "全局",
+      "value": [
+        0,
+        10,
+        45,
+        100,
+        175,
+        275,
+        400,
+        700,
+        1000,
+        140
+      ]
+    },
+    {
+      "name": "eatFishExperience",
+      "description": "吃掉一条鱼的基础经验，事件和猎食令倍率在此基础上相乘",
+      "type": "Int32",
+      "category": "经验/等级",
+      "target": "全局",
+      "value": 10
+    },
+    {
+      "name": "huntingExperienceMultiplier",
+      "description": "猎食令吞噬其他玩家时的额外经验倍率",
+      "type": "Single",
+      "category": "经验/等级",
+      "target": "全局",
+      "value": 1.5
+    },
+    {
+      "name": "shieldExperiencePenalty",
+      "description": "尖刺护盾每次接触其他玩家扣除的经验",
+      "type": "Int32",
+      "category": "经验/等级",
+      "target": "全局",
+      "value": 20
+    },
+    {
+      "name": "lightningBuffSpeedMultiplier",
+      "description": "吃到闪电鱼后的玩家加速倍率，1为不加速，可实时调整正在生效的闪电加速",
+      "type": "Single",
+      "category": "特殊鱼",
+      "target": "全局",
+      "value": 1.3
+    },
+    {
+      "name": "lightningFishSpeedMultiplier",
+      "description": "闪电鱼自身巡游速度倍率",
+      "type": "Single",
+      "category": "特殊鱼",
+      "target": "全局",
+      "value": 1.5
+    },
+    {
+      "name": "giantBonusLevels",
+      "description": "巨人鱼临时增加的等级数，下次吃到时生效",
+      "type": "Int32",
+      "category": "特殊鱼",
+      "target": "全局",
+      "value": 1
+    },
+    {
+      "name": "giantFishLifetime",
+      "description": "巨人鱼生成后的存在时间，秒；新生成时生效",
+      "type": "Single",
+      "category": "特殊鱼",
+      "target": "全局",
+      "value": 10.0
+    },
+    {
+      "name": "specialFishLevelMin",
+      "description": "闪电鱼和巨人鱼的最低随机等级",
+      "type": "Int32",
+      "category": "特殊鱼",
+      "target": "全局",
+      "value": 3
+    },
+    {
+      "name": "specialFishLevelMax",
+      "description": "闪电鱼和巨人鱼的最高随机等级",
+      "type": "Int32",
+      "category": "特殊鱼",
+      "target": "全局",
+      "value": 6
+    },
+    {
+      "name": "playerRespawnDelay",
+      "description": "玩家死亡后等待复活的时间，秒；下次死亡时生效",
+      "type": "Single",
+      "category": "玩家/移动",
+      "target": "全局",
+      "value": 3.0
+    },
+    {
+      "name": "playerAnimationSpeed",
+      "description": "玩家正常游泳动画速度",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "全局",
+      "value": 1.0
+    },
+    {
+      "name": "playerBoostAnimationMultiplier",
+      "description": "玩家主动加速时的游泳动画速度倍率",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "全局",
+      "value": 1.5
+    },
+    {
+      "name": "npcAnimationMultiplier",
+      "description": "普通NPC和特殊鱼的游泳动画速度倍率，叠加各自原动画速度与事件倍率",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "全局",
+      "value": 1.0
+    },
+    {
+      "name": "slowItemSpeedMultiplier",
+      "description": "缓速道具影响其他鱼时保留的速度比例，0.6代表保留60%速度",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "全局",
+      "value": 0.6
+    },
+    {
+      "name": "itemVortexBodyRadiusMultiplier",
+      "description": "装备漩涡的作用半径相对于玩家鱼身最大直径的倍率",
+      "type": "Single",
+      "category": "漩涡",
+      "target": "全局",
+      "value": 1.5
+    },
+    {
+      "name": "vortexTurnAngle",
+      "description": "场景漩涡每次随机转向的最大角度",
+      "type": "Single",
+      "category": "漩涡",
+      "target": "全局",
+      "value": 85.0
+    },
+    {
+      "name": "npcSpawnAttempts",
+      "description": "普通NPC出生位置的随机尝试次数",
+      "type": "Int32",
+      "category": "NPC/鱼群",
+      "target": "全局",
+      "value": 96
+    },
+    {
+      "name": "npcSchoolFollowStrength",
+      "description": "鱼群追位强度，越大越快回到队形",
+      "type": "Single",
+      "category": "NPC/鱼群",
+      "target": "全局",
+      "value": 4.0
+    },
+    {
+      "name": "npcSchoolAcceleration",
+      "description": "鱼群加减速强度，越大越快跟上共同路径",
+      "type": "Single",
+      "category": "NPC/鱼群",
+      "target": "全局",
+      "value": 6.0
+    },
+    {
+      "name": "npcRouteAcceleration",
+      "description": "NPC独立游动时的加减速强度",
+      "type": "Single",
+      "category": "NPC/鱼群",
+      "target": "全局",
+      "value": 4.0
+    },
+    {
+      "name": "npcMaxSwimSlope",
+      "description": "NPC游动的最大升降坡度，0.3约为17度",
+      "type": "Single",
+      "category": "NPC/鱼群",
+      "target": "全局",
+      "value": 0.3
+    },
+    {
+      "name": "npcRouteSideMarginRatio",
+      "description": "NPC随机路线左右两端保留的区域比例",
+      "type": "Single",
+      "category": "NPC/鱼群",
+      "target": "全局",
+      "value": 0.12
+    },
+    {
+      "name": "npcRouteMinDistanceRatio",
+      "description": "NPC随机路线的最短横向行程占活动区域宽度的比例",
+      "type": "Single",
+      "category": "NPC/鱼群",
+      "target": "全局",
+      "value": 0.16
+    },
+    {
+      "name": "npcRouteMaxDistanceRatio",
+      "description": "NPC随机路线的最长横向行程占活动区域宽度的比例",
+      "type": "Single",
+      "category": "NPC/鱼群",
+      "target": "全局",
+      "value": 0.47
+    },
+    {
+      "name": "npcRoutePreferredSpanRatio",
+      "description": "NPC随机路线的优先横向行程相对于活动区域高度的倍率",
+      "type": "Single",
+      "category": "NPC/鱼群",
+      "target": "全局",
+      "value": 0.65
+    },
+    {
+      "name": "npcRouteVerticalMarginRatio",
+      "description": "NPC游动路线距离上下边界保留的区域比例",
+      "type": "Single",
+      "category": "NPC/鱼群",
+      "target": "全局",
+      "value": 0.14
+    },
+    {
+      "name": "npcRouteMaxDepthRatio",
+      "description": "NPC随机路线的最大高度变化占活动区域高度的比例",
+      "type": "Single",
+      "category": "NPC/鱼群",
+      "target": "全局",
+      "value": 0.33
+    },
+    {
+      "name": "npcRouteMinDepthRatio",
+      "description": "NPC随机路线的最小高度变化相对于允许高度变化的比例",
+      "type": "Single",
+      "category": "NPC/鱼群",
+      "target": "全局",
+      "value": 0.72
+    },
+    {
+      "name": "npcPatrolMaxRiseRatio",
+      "description": "巡游路线两端的最大高度差占活动区域高度的比例",
+      "type": "Single",
+      "category": "NPC/鱼群",
+      "target": "全局",
+      "value": 0.32
+    },
+    {
+      "name": "npcPatrolSlopeBudget",
+      "description": "巡游路线端点高度变化可用的坡度预算比例",
+      "type": "Single",
+      "category": "NPC/鱼群",
+      "target": "全局",
+      "value": 0.46
+    },
+    {
+      "name": "npcPatrolBendRatio",
+      "description": "巡游弧线最大弯曲幅度占活动区域高度的比例",
+      "type": "Single",
+      "category": "NPC/鱼群",
+      "target": "全局",
+      "value": 0.18
+    },
+    {
+      "name": "npcPatrolBendMin",
+      "description": "巡游弧线实际弯曲幅度的最小随机倍率",
+      "type": "Single",
+      "category": "NPC/鱼群",
+      "target": "全局",
+      "value": 0.45
+    },
+    {
+      "name": "npcPatrolBendMax",
+      "description": "巡游弧线实际弯曲幅度的最大随机倍率",
+      "type": "Single",
+      "category": "NPC/鱼群",
+      "target": "全局",
+      "value": 0.95
+    },
+    {
+      "name": "npcVortexSwimMultiplier",
+      "description": "NPC被移动组件吸向漩涡时的速度倍率",
+      "type": "Single",
+      "category": "漩涡",
+      "target": "全局",
+      "value": 1.8
+    },
+    {
+      "name": "npcSchoolSpeedFactorMin",
+      "description": "鱼群间随机速度差异的最小倍率；重新组群时生效",
+      "type": "Single",
+      "category": "NPC/鱼群",
+      "target": "全局",
+      "value": 0.85
+    },
+    {
+      "name": "npcSchoolSpeedFactorMax",
+      "description": "鱼群间随机速度差异的最大倍率；重新组群时生效",
+      "type": "Single",
+      "category": "NPC/鱼群",
+      "target": "全局",
+      "value": 1.1
+    },
+    {
+      "name": "npcSchoolShear",
+      "description": "鱼群队形的随机倾斜幅度；重新组群时生效",
+      "type": "Single",
+      "category": "NPC/鱼群",
+      "target": "全局",
+      "value": 0.12
+    },
+    {
+      "name": "npcSchoolJitter",
+      "description": "鱼群队形的随机错位幅度；重新组群时生效",
+      "type": "Single",
+      "category": "NPC/鱼群",
+      "target": "全局",
+      "value": 0.04
+    },
+    {
+      "name": "eatenEffectDuration",
+      "description": "鱼被吞噬时的特效存在时间，秒；新特效生效",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "全局",
+      "value": 1.5
+    },
+    {
+      "name": "darknessEnabled",
+      "description": "疯狂海域是否启用间歇黑暗",
+      "type": "Boolean",
+      "category": "黑暗事件",
+      "target": "全局",
+      "value": true
+    },
+    {
+      "name": "darknessColor",
+      "description": "黑暗遮罩颜色；最终透明度为此颜色A乘以黑暗不透明度",
+      "type": "Color",
+      "category": "黑暗事件",
+      "target": "全局",
+      "value": {
+        "r": 0.0,
+        "g": 0.0,
+        "b": 0.0,
+        "a": 1.0
+      }
+    },
+    {
+      "name": "darknessFirstDelayMin",
+      "description": "疯狂海域开始后，首次黑暗出现的最短等待时间，秒",
+      "type": "Single",
+      "category": "黑暗事件",
+      "target": "全局",
+      "value": 0.5
+    },
+    {
+      "name": "darknessFirstDelayMax",
+      "description": "疯狂海域开始后，首次黑暗出现的最长等待时间，秒",
+      "type": "Single",
+      "category": "黑暗事件",
+      "target": "全局",
+      "value": 2.0
+    },
+    {
+      "name": "darknessCoverage",
+      "description": "黑暗遮罩相对于活动区域的覆盖倍率",
+      "type": "Single",
+      "category": "黑暗事件",
+      "target": "全局",
+      "value": 1.15
+    },
+    {
+      "name": "darknessLocalZ",
+      "description": "黑暗遮罩在实体根节点下的局部Z坐标",
+      "type": "Single",
+      "category": "黑暗事件",
+      "target": "全局",
+      "value": -12.0
+    },
+    {
+      "name": "darknessSortingOrder",
+      "description": "黑暗遮罩的渲染排序",
+      "type": "Int32",
+      "category": "黑暗事件",
+      "target": "全局",
+      "value": 32000
+    },
     {
       "name": "globalBaseSpeed",
       "description": "所有鱼的1级基础游动速度，其他等级在此速度上按比例递增",
       "type": "Single",
+      "category": "玩家/移动",
+      "target": "全局",
+      "value": 1.0
+    },
+    {
+      "name": "npcFishScale",
+      "description": "鱼大小：普通NPC尺寸倍率；F5鱼大小分组可实时调整",
+      "type": "Single",
+      "category": "鱼大小",
+      "target": "全局",
+      "value": 1.0
+    },
+    {
+      "name": "playerFishScale",
+      "description": "鱼大小：玩家尺寸倍率",
+      "type": "Single",
+      "category": "鱼大小",
+      "target": "全局",
+      "value": 1.0
+    },
+    {
+      "name": "lightningFishScale",
+      "description": "鱼大小：闪电鱼尺寸倍率",
+      "type": "Single",
+      "category": "鱼大小",
+      "target": "全局",
+      "value": 1.0
+    },
+    {
+      "name": "giantFishScale",
+      "description": "鱼大小：巨人鱼尺寸倍率",
+      "type": "Single",
+      "category": "鱼大小",
+      "target": "全局",
+      "value": 1.0
+    },
+    {
+      "name": "sharkFishScale",
+      "description": "鱼大小：鲨鱼尺寸倍率",
+      "type": "Single",
+      "category": "鱼大小",
+      "target": "全局",
       "value": 1.0
     },
     {
       "name": "levelSpeedIncreasePerLevel",
       "description": "每提高1级的基础移速增长比例：0.1代表每级增加10%，2级为1.1倍、3级为1.2倍",
       "type": "Single",
+      "category": "玩家/移动",
+      "target": "全局",
       "value": 0.1
     },
     {
       "name": "initialNpcCount",
-      "description": "玩家进场后的普通NPC目标数量（无人时约一半）",
+      "description": "有玩家时可吃的普通NPC补鱼目标，按各等级玩家人数分配",
       "type": "Int32",
-      "value": 20
+      "category": "NPC/鱼群",
+      "target": "全局",
+      "value": 35
+    },
+    {
+      "name": "npcJoinPreyCount",
+      "description": "每位新玩家进场时额外生成的可吃普通NPC数量",
+      "type": "Int32",
+      "category": "NPC/鱼群",
+      "target": "全局",
+      "value": 6
     },
     {
       "name": "initialSpecialCount",
       "description": "普通特殊鱼及鲨鱼在场的基础数量上限，随平均等级增加",
       "type": "Int32",
+      "category": "特殊鱼",
+      "target": "全局",
       "value": 3
     },
     {
       "name": "specialFishBaseChance",
       "description": "每次NPC刷新时尝试生成特殊鱼的基础概率（0.06=6%）",
       "type": "Single",
+      "category": "特殊鱼",
+      "target": "全局",
       "value": 0.06
     },
     {
       "name": "specialFishChancePerPlayer",
       "description": "每名在场玩家给特殊鱼增加的概率（0.006=0.6%）",
       "type": "Single",
+      "category": "特殊鱼",
+      "target": "全局",
       "value": 0.006
     },
     {
       "name": "specialExtraPerAverageLevel",
       "description": "玩家平均等级每提高一级，额外允许存在的特殊鱼数量",
       "type": "Single",
+      "category": "特殊鱼",
+      "target": "全局",
       "value": 0.4
     },
     {
       "name": "lightningBuffDuration",
-      "description": "闪电鱼被吃后给玩家的2.5倍加速持续时间，秒",
+      "description": "吃到闪电鱼后加速的持续时间，秒；下次吃到时生效",
       "type": "Single",
+      "category": "特殊鱼",
+      "target": "全局",
       "value": 10.0
     },
     {
       "name": "giantBonusDuration",
       "description": "巨人鱼被吃后玩家临时提升一级持续时间，秒",
       "type": "Single",
+      "category": "特殊鱼",
+      "target": "全局",
       "value": 10.0
     },
     {
       "name": "sharkSpeedMultiplier",
       "description": "鲨鱼在正常游动时使用的速度倍率",
       "type": "Single",
+      "category": "鲨鱼追逐",
+      "target": "全局",
       "value": 1.3
-    },
-    {
-      "name": "keepEveryNpcTypeVisible",
-      "description": "无人时是否保证每种已配置NPC至少有一条（无人时先生成 initialNpcCount 的一半；若种类更多则保证每种至少一条）",
-      "type": "Boolean",
-      "value": true
     },
     {
       "name": "npcPopulationCheckInterval",
       "description": "检查并补充普通NPC鱼的间隔秒数",
       "type": "Single",
+      "category": "NPC/鱼群",
+      "target": "全局",
       "value": 1.0
+    },
+    {
+      "name": "npcSpawnSpacing",
+      "description": "普通NPC出生时与其他鱼的最小鱼身间距，世界单位",
+      "type": "Single",
+      "category": "NPC/鱼群",
+      "target": "全局",
+      "value": 0.8
     },
     {
       "name": "useEntityRootZ",
       "description": "是否以实体根节点的世界Z坐标作为鱼平面",
       "type": "Boolean",
+      "category": "边界/相机",
+      "target": "全局",
       "value": true
     },
     {
       "name": "fishPlaneZ",
       "description": "未使用实体根节点Z时的鱼所在世界Z平面",
       "type": "Single",
+      "category": "边界/相机",
+      "target": "全局",
       "value": 0.0
     },
     {
       "name": "screenEdgePadding",
       "description": "鱼在屏幕四周保留的投影范围百分比",
       "type": "Single",
+      "category": "边界/相机",
+      "target": "全局",
       "value": 0.02
     },
     {
       "name": "bottomBoundaryOffset",
       "description": "鱼活动下边界相对相机计算值向上调整的距离（下边界偏移：正数向上收缩，负数向下扩展）",
       "type": "Single",
+      "category": "边界/相机",
+      "target": "全局",
       "value": 1.64
     },
     {
       "name": "topBoundaryOffset",
       "description": "鱼活动上边界相对相机计算值向下调整的距离（上边界偏移：正数向下收缩，负数向上扩展）",
       "type": "Single",
+      "category": "边界/相机",
+      "target": "全局",
       "value": 1.09
     },
     {
       "name": "localPlayerSpawnKey",
       "description": "在编辑器中按此键创建本地键盘调试鱼",
       "type": "KeyCode",
+      "category": "玩家/移动",
+      "target": "全局",
       "value": "F8"
     },
     {
       "name": "playerSpawnInvincibleSeconds",
       "description": "玩家出生或复活后无敌持续秒数",
       "type": "Single",
+      "category": "玩家/移动",
+      "target": "全局",
       "value": 3.0
     },
     {
       "name": "localBoostMultiplier",
       "description": "键盘空格和MQTT加速时的速度倍率",
       "type": "Single",
-      "value": 3.0
+      "category": "玩家/移动",
+      "target": "全局",
+      "value": 1.8
+    },
+    {
+      "name": "playerDeathLevelLoss",
+      "description": "玩家死亡后减少的等级数，最低保留1级；F5可配置",
+      "type": "Int32",
+      "category": "玩家/移动",
+      "target": "全局",
+      "value": 5
+    },
+    {
+      "name": "npcTurnSpeed",
+      "description": "普通NPC最大转向速度，度每秒",
+      "type": "Single",
+      "category": "NPC/鱼群",
+      "target": "全局",
+      "value": 55.0
+    },
+    {
+      "name": "npcSchoolCount",
+      "description": "NPCFish 下标1的鱼群组数，0关闭，建议2至3组",
+      "type": "Int32",
+      "category": "NPC/鱼群",
+      "target": "全局",
+      "value": 2
+    },
+    {
+      "name": "npcSchoolSize",
+      "description": "每群基准条数；每群目标最少5条、最多8条",
+      "type": "Int32",
+      "category": "NPC/鱼群",
+      "target": "全局",
+      "value": 5
+    },
+    {
+      "name": "npcSchoolSizeVariation",
+      "description": "每群条数浮动；默认每群5至7条；0固定数量",
+      "type": "Int32",
+      "category": "NPC/鱼群",
+      "target": "全局",
+      "value": 2
+    },
+    {
+      "name": "npcSchoolSpacing",
+      "description": "鱼群相邻鱼身之间的留白，世界单位",
+      "type": "Single",
+      "category": "NPC/鱼群",
+      "target": "全局",
+      "value": 0.1
+    },
+    {
+      "name": "npcSchoolSpeedMultiplier",
+      "description": "鱼群共同路径速度相对于本等级基础速度的倍率",
+      "type": "Single",
+      "category": "NPC/鱼群",
+      "target": "全局",
+      "value": 0.55
+    },
+    {
+      "name": "sharkTurnSpeed",
+      "description": "鲨鱼最大转向速度，度每秒，越小越容易逃脱",
+      "type": "Single",
+      "category": "鲨鱼追逐",
+      "target": "全局",
+      "value": 65.0
+    },
+    {
+      "name": "sharkReactionInterval",
+      "description": "鲨鱼更新追逐位置的反应间隔，秒",
+      "type": "Single",
+      "category": "鲨鱼追逐",
+      "target": "全局",
+      "value": 0.25
+    },
+    {
+      "name": "sharkTargetSwitchInterval",
+      "description": "多玩家时鲨鱼追逐一个目标后切换的间隔，秒",
+      "type": "Single",
+      "category": "鲨鱼追逐",
+      "target": "全局",
+      "value": 6.0
+    },
+    {
+      "name": "sharkTargetMoveDelay",
+      "description": "鲨鱼出生或切换目标后停止移动的时间，至少0.5秒",
+      "type": "Single",
+      "category": "鲨鱼追逐",
+      "target": "全局",
+      "value": 0.5
     },
     {
       "name": "initialItemCount",
       "description": "首次创建及低平均等级时的道具基础数量",
       "type": "Int32",
+      "category": "道具生成",
+      "target": "全局",
       "value": 4
     },
     {
       "name": "itemBaseChance",
       "description": "每次道具刷新判定的基础概率（0.04=4%）",
       "type": "Single",
+      "category": "道具生成",
+      "target": "全局",
       "value": 0.04
     },
     {
       "name": "itemChancePerPlayer",
       "description": "每名玩家给道具刷新增加的概率（0.004=0.4%）",
       "type": "Single",
+      "category": "道具生成",
+      "target": "全局",
       "value": 0.004
     },
     {
       "name": "itemExtraPerAverageLevel",
       "description": "玩家平均等级每提高一级，可额外出现的道具数量",
       "type": "Single",
+      "category": "道具生成",
+      "target": "全局",
       "value": 0.5
     },
     {
       "name": "maxItemCount",
       "description": "场景同时存在的道具最大数量",
       "type": "Int32",
+      "category": "道具生成",
+      "target": "全局",
       "value": 8
     },
     {
       "name": "itemRespawnInterval",
       "description": "道具被拾取后补充道具的检查间隔，单位秒",
       "type": "Single",
+      "category": "道具生成",
+      "target": "全局",
       "value": 4.0
     },
     {
       "name": "itemSpawnCenterRatio",
       "description": "道具出生的中心区域比例（0.6表示屏幕中央60%宽高）",
       "type": "Single",
+      "category": "道具生成",
+      "target": "全局",
       "value": 0.6
     },
     {
       "name": "itemMinSpacing",
       "description": "两件道具之间的最小中心距离，世界单位",
       "type": "Single",
+      "category": "道具生成",
+      "target": "全局",
       "value": 3.0
+    },
+    {
+      "name": "itemPlayerSpawnSpacing",
+      "description": "道具避让玩家身体、中心出生点和待复活位置的距离，世界单位",
+      "type": "Single",
+      "category": "道具生成",
+      "target": "全局",
+      "value": 2.0
+    },
+    {
+      "name": "itemPlayerEntrySpacing",
+      "description": "道具与玩家首次入场点、待复活位置的最小距离；独立于游动中玩家的避让",
+      "type": "Single",
+      "category": "道具生成",
+      "target": "全局",
+      "value": 4.0
     },
     {
       "name": "itemVortexSpacing",
       "description": "道具与漩涡之间的最小中心距离，世界单位",
       "type": "Single",
+      "category": "漩涡",
+      "target": "全局",
       "value": 0.8
     },
     {
       "name": "itemPlacementAttempts",
       "description": "单次寻找道具空位的最大随机尝试次数",
       "type": "Int32",
+      "category": "道具生成",
+      "target": "全局",
       "value": 50
     },
     {
       "name": "initialVortexCount",
       "description": "每次漩涡风暴事件开始时创建的漩涡数量，至少1个",
       "type": "Int32",
-      "value": 0
+      "category": "漩涡",
+      "target": "全局",
+      "value": 1
     },
     {
       "name": "maxActiveVortices",
       "description": "屏幕内同时存在的漩涡数量上限，至少1个",
       "type": "Int32",
+      "category": "玩家/移动",
+      "target": "全局",
       "value": 2
     },
     {
       "name": "vortexSpawnIntervalMin",
       "description": "两次随机生成漩涡的最短间隔，单位秒",
       "type": "Single",
+      "category": "漩涡",
+      "target": "全局",
       "value": 20.0
     },
     {
       "name": "vortexSpawnIntervalMax",
       "description": "两次随机生成漩涡的最长间隔，单位秒",
       "type": "Single",
+      "category": "漩涡",
+      "target": "全局",
       "value": 20.0
     },
     {
       "name": "vortexLifetimeMin",
       "description": "单个漩涡的最短存在时间，单位秒",
       "type": "Single",
+      "category": "漩涡",
+      "target": "全局",
       "value": 5.0
     },
     {
       "name": "vortexLifetimeMax",
       "description": "单个漩涡的最长存在时间，单位秒",
       "type": "Single",
+      "category": "漩涡",
+      "target": "全局",
       "value": 14.0
     },
     {
       "name": "vortexMoveSpeed",
       "description": "漩涡中心位置移动速度，世界单位/秒",
       "type": "Single",
+      "category": "漩涡",
+      "target": "全局",
       "value": 0.8
     },
     {
       "name": "vortexTurnIntervalMin",
       "description": "漩涡最短随机转向间隔，单位秒",
       "type": "Single",
+      "category": "漩涡",
+      "target": "全局",
       "value": 1.2
     },
     {
       "name": "vortexTurnIntervalMax",
       "description": "漩涡最长随机转向间隔，单位秒",
       "type": "Single",
+      "category": "漩涡",
+      "target": "全局",
       "value": 3.0
     },
     {
       "name": "vortexAttractionRadius",
       "description": "漩涡吸附作用范围半径，世界单位",
       "type": "Single",
+      "category": "漩涡",
+      "target": "全局",
       "value": 2.5
     },
     {
       "name": "vortexCaptureRadius",
       "description": "靠近漩涡中心此半径后直接锁定中心，世界单位",
       "type": "Single",
+      "category": "漩涡",
+      "target": "全局",
       "value": 0.25
     },
     {
       "name": "vortexPullSpeed",
       "description": "漩涡把鱼拉向中心的基础速度，世界单位/秒",
       "type": "Single",
+      "category": "漩涡",
+      "target": "全局",
       "value": 2.5
     },
     {
       "name": "itemVortexPullSpeed",
       "description": "拾取漩涡道具后将附近低等级鱼吸向中心的速度，世界单位每秒",
       "type": "Single",
+      "category": "漩涡",
+      "target": "全局",
       "value": 4.0
     },
     {
       "name": "vortexReleaseEatDelay",
       "description": "漩涡消失后，鱼继续禁止吞噬的时间，单位秒",
       "type": "Single",
+      "category": "漩涡",
+      "target": "全局",
       "value": 2.0
-    },
-    {
-      "name": "vortexVisualDiameter",
-      "description": "漩涡临时占位图片的直径；使用自己的Prefab时作为参考值",
-      "type": "Single",
-      "value": 1.0
     },
     {
       "name": "vortexEventScaleMultiplier",
       "description": "漩涡事件Prefab的额外缩放倍率；用于与道具共用Prefab时增强可见性",
       "type": "Single",
+      "category": "漩涡",
+      "target": "全局",
       "value": 1.5
     },
     {
       "name": "vortexSpawnCenterRatio",
       "description": "兼容旧配置：事件漩涡按全屏范围生成，不再使用中心区域比例（保留此字段以兼容旧场景和JSON配置；漩涡风暴现在使用完整相机活动范围，此值不再影响生成位置。）",
       "type": "Single",
+      "category": "漩涡",
+      "target": "全局",
       "value": 0.65
     },
     {
       "name": "vortexMinSpacing",
       "description": "漩涡与其他漩涡的最小生成距离，世界单位",
       "type": "Single",
+      "category": "漩涡",
+      "target": "全局",
       "value": 1.4
     },
     {
       "name": "vortexPlacementAttempts",
       "description": "单次寻找漩涡出生位置的随机尝试次数",
       "type": "Int32",
+      "category": "漩涡",
+      "target": "全局",
       "value": 50
     },
     {
       "name": "vortexAffectsPlayers",
       "description": "漩涡是否吸附玩家鱼",
       "type": "Boolean",
+      "category": "漩涡",
+      "target": "全局",
       "value": true
     },
     {
       "name": "vortexAffectsNpc",
       "description": "漩涡是否吸附普通NPC鱼",
       "type": "Boolean",
+      "category": "漩涡",
+      "target": "全局",
       "value": true
     },
     {
       "name": "vortexAffectsSpecialFish",
       "description": "漩涡是否吸附特殊鱼（含鲨鱼）",
       "type": "Boolean",
+      "category": "漩涡",
+      "target": "全局",
       "value": true
     },
     {
       "name": "specialEventIntervalMin",
       "description": "两次随机事件之间的最短等待时间，秒",
       "type": "Single",
+      "category": "其他事件",
+      "target": "全局",
       "value": 30.0
     },
     {
       "name": "specialEventIntervalMax",
       "description": "两次事件之间的最长等待时间，秒；只有等待时间随机，事件按顺序轮换",
       "type": "Single",
+      "category": "其他事件",
+      "target": "全局",
       "value": 60.0
     },
     {
       "name": "firstSpecialEventType",
       "description": "事件轮换从哪种开始：1疯狂海域、2极光祝福、3漩涡风暴",
       "type": "Int32",
+      "category": "其他事件",
+      "target": "全局",
       "value": 1
     },
     {
       "name": "madnessEventDuration",
       "description": "疯狂海域事件持续时间，秒",
       "type": "Single",
+      "category": "其他事件",
+      "target": "全局",
       "value": 15.0
     },
     {
       "name": "madnessSpeedMultiplier",
       "description": "疯狂海域期间非玩家鱼移动和游泳动画速度倍率；默认2.2倍",
       "type": "Single",
+      "category": "其他事件",
+      "target": "全局",
       "value": 1.6
     },
     {
       "name": "madnessRefreshMultiplier",
       "description": "疯狂海域期间NPC刷新检查加速倍率；默认3倍，更容易看到补鱼",
       "type": "Single",
+      "category": "其他事件",
+      "target": "全局",
       "value": 2.0
     },
     {
       "name": "madnessNpcExtraCount",
-      "description": "疯狂海域期间额外允许存在的普通NPC数量；事件结束后恢复平时数量",
+      "description": "疯狂海域期间额外补充的可吃普通NPC目标数量",
       "type": "Int32",
+      "category": "其他事件",
+      "target": "全局",
       "value": 8
     },
     {
       "name": "madnessNpcSpawnPerTick",
       "description": "疯狂海域每次刷新检查最多补充多少条NPC；与刷新倍率共同生效",
       "type": "Int32",
+      "category": "其他事件",
+      "target": "全局",
       "value": 3
     },
     {
       "name": "darknessFlashDuration",
       "description": "疯狂海域黑暗的间歇时长，秒",
       "type": "Single",
+      "category": "黑暗事件",
+      "target": "全局",
       "value": 2.0
     },
     {
       "name": "darknessFlashIntervalMin",
       "description": "疯狂海域随机黑暗之间的最短间隔，秒",
       "type": "Single",
+      "category": "黑暗事件",
+      "target": "全局",
       "value": 3.0
     },
     {
       "name": "darknessFlashIntervalMax",
       "description": "疯狂海域随机黑暗之间的最长间隔，秒",
       "type": "Single",
+      "category": "黑暗事件",
+      "target": "全局",
       "value": 6.0
     },
     {
       "name": "darknessOpacity",
       "description": "疯狂海域黑暗叠加层的不透明度",
       "type": "Single",
+      "category": "黑暗事件",
+      "target": "全局",
       "value": 0.72
     },
     {
       "name": "auroraEventDuration",
       "description": "极光祝福事件持续时间，秒",
       "type": "Single",
+      "category": "其他事件",
+      "target": "全局",
       "value": 15.0
     },
     {
       "name": "auroraScoreMultiplier",
       "description": "极光祝福期间本次吞噬获得的积分倍率",
       "type": "Single",
+      "category": "其他事件",
+      "target": "全局",
       "value": 1.5
     },
     {
       "name": "vortexStormDuration",
       "description": "漩涡风暴随机事件持续时间，秒",
       "type": "Single",
+      "category": "漩涡",
+      "target": "全局",
       "value": 18.0
     },
     {
       "name": "upgradeEffectDuration",
       "description": "升级特效在鱼身上持续显示的时间，单位秒",
       "type": "Single",
+      "category": "外观/动画",
+      "target": "全局",
       "value": 3.0
     },
     {
       "name": "upgradeEffectLocalOffset",
       "description": "升级特效相对玩家鱼根节点的局部位置偏移",
       "type": "Vector3",
+      "category": "外观/动画",
+      "target": "全局",
       "value": {
         "x": 0.0,
         "y": 0.0,
@@ -424,13 +1098,2661 @@
       "name": "upgradeEffectInFront",
       "description": "是否让升级特效自动使用玩家鱼的渲染层级并显示在鱼前面",
       "type": "Boolean",
+      "category": "外观/动画",
+      "target": "全局",
       "value": true
     },
     {
       "name": "debugPanelScale",
       "description": "F5运行时参数面板缩放倍率；可以在JSON中设置",
       "type": "Single",
+      "category": "界面",
+      "target": "全局",
       "value": 1.0
+    },
+    {
+      "name": "PlayerFish[0].FishCore.invisibilityOpacity",
+      "description": "玩家鱼[0] 等级01 / 隐身时鱼的剩余不透明度，1完全不透明，默认0.75",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "PlayerFish[0]",
+      "value": 0.75
+    },
+    {
+      "name": "PlayerFish[0].FishVisuals.facesRightByDefault",
+      "description": "玩家鱼[0] 等级01 / 模型在预制体初始姿态下是否头朝世界右侧",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "PlayerFish[0]",
+      "value": true
+    },
+    {
+      "name": "PlayerFish[0].FishVisuals.maxTiltAngle",
+      "description": "玩家鱼[0] 等级01 / 上下游动时模型的最大倾斜角",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[0]",
+      "value": 30.0
+    },
+    {
+      "name": "PlayerFish[0].FishVisuals.turnLerpSpeed",
+      "description": "玩家鱼[0] 等级01 / 左右转身和平滑倾斜速度，越大越快",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[0]",
+      "value": 8.0
+    },
+    {
+      "name": "PlayerFish[0].FishVisuals.mirrorLevelTextWithFish",
+      "description": "玩家鱼[0] 等级01 / 文字的左右偏移是否随鱼朝向镜像",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "PlayerFish[0]",
+      "value": true
+    },
+    {
+      "name": "PlayerFish[0].FishVisuals.billboardLevelText",
+      "description": "玩家鱼[0] 等级01 / 文字是否始终朝向主摄像机",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "PlayerFish[0]",
+      "value": true
+    },
+    {
+      "name": "PlayerFish[0].FishVisuals.textSurfaceOffset",
+      "description": "玩家鱼[0] 等级01 / 文字与鱼模型表面沿相机方向的最小间距",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[0]",
+      "value": 0.1
+    },
+    {
+      "name": "PlayerFish[0].FishVisuals.eatPunchDistance",
+      "description": "玩家鱼[0] 等级01 / 吞噬时模型向前轻推的局部距离",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[0]",
+      "value": 0.18
+    },
+    {
+      "name": "PlayerFish[0].FishVisuals.eatPunchScale",
+      "description": "玩家鱼[0] 等级01 / 吞噬时模型放大比例",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[0]",
+      "value": 0.1
+    },
+    {
+      "name": "PlayerFish[0].FishVisuals.eatPunchDuration",
+      "description": "玩家鱼[0] 等级01 / 吞噬前冲和回弹总时长，秒",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[0]",
+      "value": 0.28
+    },
+    {
+      "name": "PlayerFish[0].FishVisuals.eatPunchForwardPart",
+      "description": "玩家鱼[0] 等级01 / 吞噬前冲阶段占总时长的比例",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[0]",
+      "value": 0.32
+    },
+    {
+      "name": "PlayerFish[0].FishVisuals.keepTextSizeDuringPunch",
+      "description": "玩家鱼[0] 等级01 / 吞噬时保持文字大小",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "PlayerFish[0]",
+      "value": true
+    },
+    {
+      "name": "PlayerFish[1].FishCore.invisibilityOpacity",
+      "description": "玩家鱼[1] 等级02 / 隐身时鱼的剩余不透明度，1完全不透明，默认0.75",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "PlayerFish[1]",
+      "value": 0.75
+    },
+    {
+      "name": "PlayerFish[1].FishVisuals.facesRightByDefault",
+      "description": "玩家鱼[1] 等级02 / 模型在预制体初始姿态下是否头朝世界右侧",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "PlayerFish[1]",
+      "value": true
+    },
+    {
+      "name": "PlayerFish[1].FishVisuals.maxTiltAngle",
+      "description": "玩家鱼[1] 等级02 / 上下游动时模型的最大倾斜角",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[1]",
+      "value": 30.0
+    },
+    {
+      "name": "PlayerFish[1].FishVisuals.turnLerpSpeed",
+      "description": "玩家鱼[1] 等级02 / 左右转身和平滑倾斜速度，越大越快",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[1]",
+      "value": 8.0
+    },
+    {
+      "name": "PlayerFish[1].FishVisuals.mirrorLevelTextWithFish",
+      "description": "玩家鱼[1] 等级02 / 文字的左右偏移是否随鱼朝向镜像",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "PlayerFish[1]",
+      "value": true
+    },
+    {
+      "name": "PlayerFish[1].FishVisuals.billboardLevelText",
+      "description": "玩家鱼[1] 等级02 / 文字是否始终朝向主摄像机",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "PlayerFish[1]",
+      "value": true
+    },
+    {
+      "name": "PlayerFish[1].FishVisuals.textSurfaceOffset",
+      "description": "玩家鱼[1] 等级02 / 文字与鱼模型表面沿相机方向的最小间距",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[1]",
+      "value": 0.1
+    },
+    {
+      "name": "PlayerFish[1].FishVisuals.eatPunchDistance",
+      "description": "玩家鱼[1] 等级02 / 吞噬时模型向前轻推的局部距离",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[1]",
+      "value": 0.18
+    },
+    {
+      "name": "PlayerFish[1].FishVisuals.eatPunchScale",
+      "description": "玩家鱼[1] 等级02 / 吞噬时模型放大比例",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[1]",
+      "value": 0.1
+    },
+    {
+      "name": "PlayerFish[1].FishVisuals.eatPunchDuration",
+      "description": "玩家鱼[1] 等级02 / 吞噬前冲和回弹总时长，秒",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[1]",
+      "value": 0.28
+    },
+    {
+      "name": "PlayerFish[1].FishVisuals.eatPunchForwardPart",
+      "description": "玩家鱼[1] 等级02 / 吞噬前冲阶段占总时长的比例",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[1]",
+      "value": 0.32
+    },
+    {
+      "name": "PlayerFish[1].FishVisuals.keepTextSizeDuringPunch",
+      "description": "玩家鱼[1] 等级02 / 吞噬时保持文字大小",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "PlayerFish[1]",
+      "value": true
+    },
+    {
+      "name": "PlayerFish[2].FishCore.invisibilityOpacity",
+      "description": "玩家鱼[2] 等级03 / 隐身时鱼的剩余不透明度，1完全不透明，默认0.75",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "PlayerFish[2]",
+      "value": 0.75
+    },
+    {
+      "name": "PlayerFish[2].FishVisuals.facesRightByDefault",
+      "description": "玩家鱼[2] 等级03 / 模型在预制体初始姿态下是否头朝世界右侧",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "PlayerFish[2]",
+      "value": true
+    },
+    {
+      "name": "PlayerFish[2].FishVisuals.maxTiltAngle",
+      "description": "玩家鱼[2] 等级03 / 上下游动时模型的最大倾斜角",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[2]",
+      "value": 30.0
+    },
+    {
+      "name": "PlayerFish[2].FishVisuals.turnLerpSpeed",
+      "description": "玩家鱼[2] 等级03 / 左右转身和平滑倾斜速度，越大越快",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[2]",
+      "value": 8.0
+    },
+    {
+      "name": "PlayerFish[2].FishVisuals.mirrorLevelTextWithFish",
+      "description": "玩家鱼[2] 等级03 / 文字的左右偏移是否随鱼朝向镜像",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "PlayerFish[2]",
+      "value": true
+    },
+    {
+      "name": "PlayerFish[2].FishVisuals.billboardLevelText",
+      "description": "玩家鱼[2] 等级03 / 文字是否始终朝向主摄像机",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "PlayerFish[2]",
+      "value": true
+    },
+    {
+      "name": "PlayerFish[2].FishVisuals.textSurfaceOffset",
+      "description": "玩家鱼[2] 等级03 / 文字与鱼模型表面沿相机方向的最小间距",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[2]",
+      "value": 0.1
+    },
+    {
+      "name": "PlayerFish[2].FishVisuals.eatPunchDistance",
+      "description": "玩家鱼[2] 等级03 / 吞噬时模型向前轻推的局部距离",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[2]",
+      "value": 0.18
+    },
+    {
+      "name": "PlayerFish[2].FishVisuals.eatPunchScale",
+      "description": "玩家鱼[2] 等级03 / 吞噬时模型放大比例",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[2]",
+      "value": 0.1
+    },
+    {
+      "name": "PlayerFish[2].FishVisuals.eatPunchDuration",
+      "description": "玩家鱼[2] 等级03 / 吞噬前冲和回弹总时长，秒",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[2]",
+      "value": 0.28
+    },
+    {
+      "name": "PlayerFish[2].FishVisuals.eatPunchForwardPart",
+      "description": "玩家鱼[2] 等级03 / 吞噬前冲阶段占总时长的比例",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[2]",
+      "value": 0.32
+    },
+    {
+      "name": "PlayerFish[2].FishVisuals.keepTextSizeDuringPunch",
+      "description": "玩家鱼[2] 等级03 / 吞噬时保持文字大小",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "PlayerFish[2]",
+      "value": true
+    },
+    {
+      "name": "PlayerFish[3].FishCore.invisibilityOpacity",
+      "description": "玩家鱼[3] 等级04 / 隐身时鱼的剩余不透明度，1完全不透明，默认0.75",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "PlayerFish[3]",
+      "value": 0.75
+    },
+    {
+      "name": "PlayerFish[3].FishVisuals.facesRightByDefault",
+      "description": "玩家鱼[3] 等级04 / 模型在预制体初始姿态下是否头朝世界右侧",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "PlayerFish[3]",
+      "value": true
+    },
+    {
+      "name": "PlayerFish[3].FishVisuals.maxTiltAngle",
+      "description": "玩家鱼[3] 等级04 / 上下游动时模型的最大倾斜角",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[3]",
+      "value": 30.0
+    },
+    {
+      "name": "PlayerFish[3].FishVisuals.turnLerpSpeed",
+      "description": "玩家鱼[3] 等级04 / 左右转身和平滑倾斜速度，越大越快",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[3]",
+      "value": 8.0
+    },
+    {
+      "name": "PlayerFish[3].FishVisuals.mirrorLevelTextWithFish",
+      "description": "玩家鱼[3] 等级04 / 文字的左右偏移是否随鱼朝向镜像",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "PlayerFish[3]",
+      "value": true
+    },
+    {
+      "name": "PlayerFish[3].FishVisuals.billboardLevelText",
+      "description": "玩家鱼[3] 等级04 / 文字是否始终朝向主摄像机",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "PlayerFish[3]",
+      "value": true
+    },
+    {
+      "name": "PlayerFish[3].FishVisuals.textSurfaceOffset",
+      "description": "玩家鱼[3] 等级04 / 文字与鱼模型表面沿相机方向的最小间距",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[3]",
+      "value": 0.1
+    },
+    {
+      "name": "PlayerFish[3].FishVisuals.eatPunchDistance",
+      "description": "玩家鱼[3] 等级04 / 吞噬时模型向前轻推的局部距离",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[3]",
+      "value": 0.18
+    },
+    {
+      "name": "PlayerFish[3].FishVisuals.eatPunchScale",
+      "description": "玩家鱼[3] 等级04 / 吞噬时模型放大比例",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[3]",
+      "value": 0.1
+    },
+    {
+      "name": "PlayerFish[3].FishVisuals.eatPunchDuration",
+      "description": "玩家鱼[3] 等级04 / 吞噬前冲和回弹总时长，秒",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[3]",
+      "value": 0.28
+    },
+    {
+      "name": "PlayerFish[3].FishVisuals.eatPunchForwardPart",
+      "description": "玩家鱼[3] 等级04 / 吞噬前冲阶段占总时长的比例",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[3]",
+      "value": 0.32
+    },
+    {
+      "name": "PlayerFish[3].FishVisuals.keepTextSizeDuringPunch",
+      "description": "玩家鱼[3] 等级04 / 吞噬时保持文字大小",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "PlayerFish[3]",
+      "value": true
+    },
+    {
+      "name": "PlayerFish[4].FishCore.invisibilityOpacity",
+      "description": "玩家鱼[4] 等级05 / 隐身时鱼的剩余不透明度，1完全不透明，默认0.75",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "PlayerFish[4]",
+      "value": 0.75
+    },
+    {
+      "name": "PlayerFish[4].FishVisuals.facesRightByDefault",
+      "description": "玩家鱼[4] 等级05 / 模型在预制体初始姿态下是否头朝世界右侧",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "PlayerFish[4]",
+      "value": true
+    },
+    {
+      "name": "PlayerFish[4].FishVisuals.maxTiltAngle",
+      "description": "玩家鱼[4] 等级05 / 上下游动时模型的最大倾斜角",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[4]",
+      "value": 30.0
+    },
+    {
+      "name": "PlayerFish[4].FishVisuals.turnLerpSpeed",
+      "description": "玩家鱼[4] 等级05 / 左右转身和平滑倾斜速度，越大越快",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[4]",
+      "value": 8.0
+    },
+    {
+      "name": "PlayerFish[4].FishVisuals.mirrorLevelTextWithFish",
+      "description": "玩家鱼[4] 等级05 / 文字的左右偏移是否随鱼朝向镜像",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "PlayerFish[4]",
+      "value": true
+    },
+    {
+      "name": "PlayerFish[4].FishVisuals.billboardLevelText",
+      "description": "玩家鱼[4] 等级05 / 文字是否始终朝向主摄像机",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "PlayerFish[4]",
+      "value": true
+    },
+    {
+      "name": "PlayerFish[4].FishVisuals.textSurfaceOffset",
+      "description": "玩家鱼[4] 等级05 / 文字与鱼模型表面沿相机方向的最小间距",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[4]",
+      "value": 0.1
+    },
+    {
+      "name": "PlayerFish[4].FishVisuals.eatPunchDistance",
+      "description": "玩家鱼[4] 等级05 / 吞噬时模型向前轻推的局部距离",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[4]",
+      "value": 0.18
+    },
+    {
+      "name": "PlayerFish[4].FishVisuals.eatPunchScale",
+      "description": "玩家鱼[4] 等级05 / 吞噬时模型放大比例",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[4]",
+      "value": 0.1
+    },
+    {
+      "name": "PlayerFish[4].FishVisuals.eatPunchDuration",
+      "description": "玩家鱼[4] 等级05 / 吞噬前冲和回弹总时长，秒",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[4]",
+      "value": 0.28
+    },
+    {
+      "name": "PlayerFish[4].FishVisuals.eatPunchForwardPart",
+      "description": "玩家鱼[4] 等级05 / 吞噬前冲阶段占总时长的比例",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[4]",
+      "value": 0.32
+    },
+    {
+      "name": "PlayerFish[4].FishVisuals.keepTextSizeDuringPunch",
+      "description": "玩家鱼[4] 等级05 / 吞噬时保持文字大小",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "PlayerFish[4]",
+      "value": true
+    },
+    {
+      "name": "PlayerFish[5].FishCore.invisibilityOpacity",
+      "description": "玩家鱼[5] 等级06 / 隐身时鱼的剩余不透明度，1完全不透明，默认0.75",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "PlayerFish[5]",
+      "value": 0.75
+    },
+    {
+      "name": "PlayerFish[5].FishVisuals.facesRightByDefault",
+      "description": "玩家鱼[5] 等级06 / 模型在预制体初始姿态下是否头朝世界右侧",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "PlayerFish[5]",
+      "value": true
+    },
+    {
+      "name": "PlayerFish[5].FishVisuals.maxTiltAngle",
+      "description": "玩家鱼[5] 等级06 / 上下游动时模型的最大倾斜角",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[5]",
+      "value": 30.0
+    },
+    {
+      "name": "PlayerFish[5].FishVisuals.turnLerpSpeed",
+      "description": "玩家鱼[5] 等级06 / 左右转身和平滑倾斜速度，越大越快",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[5]",
+      "value": 8.0
+    },
+    {
+      "name": "PlayerFish[5].FishVisuals.mirrorLevelTextWithFish",
+      "description": "玩家鱼[5] 等级06 / 文字的左右偏移是否随鱼朝向镜像",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "PlayerFish[5]",
+      "value": true
+    },
+    {
+      "name": "PlayerFish[5].FishVisuals.billboardLevelText",
+      "description": "玩家鱼[5] 等级06 / 文字是否始终朝向主摄像机",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "PlayerFish[5]",
+      "value": true
+    },
+    {
+      "name": "PlayerFish[5].FishVisuals.textSurfaceOffset",
+      "description": "玩家鱼[5] 等级06 / 文字与鱼模型表面沿相机方向的最小间距",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[5]",
+      "value": 0.1
+    },
+    {
+      "name": "PlayerFish[5].FishVisuals.eatPunchDistance",
+      "description": "玩家鱼[5] 等级06 / 吞噬时模型向前轻推的局部距离",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[5]",
+      "value": 0.18
+    },
+    {
+      "name": "PlayerFish[5].FishVisuals.eatPunchScale",
+      "description": "玩家鱼[5] 等级06 / 吞噬时模型放大比例",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[5]",
+      "value": 0.1
+    },
+    {
+      "name": "PlayerFish[5].FishVisuals.eatPunchDuration",
+      "description": "玩家鱼[5] 等级06 / 吞噬前冲和回弹总时长，秒",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[5]",
+      "value": 0.28
+    },
+    {
+      "name": "PlayerFish[5].FishVisuals.eatPunchForwardPart",
+      "description": "玩家鱼[5] 等级06 / 吞噬前冲阶段占总时长的比例",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[5]",
+      "value": 0.32
+    },
+    {
+      "name": "PlayerFish[5].FishVisuals.keepTextSizeDuringPunch",
+      "description": "玩家鱼[5] 等级06 / 吞噬时保持文字大小",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "PlayerFish[5]",
+      "value": true
+    },
+    {
+      "name": "PlayerFish[6].FishCore.invisibilityOpacity",
+      "description": "玩家鱼[6] 等级07 / 隐身时鱼的剩余不透明度，1完全不透明，默认0.75",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "PlayerFish[6]",
+      "value": 0.75
+    },
+    {
+      "name": "PlayerFish[6].FishVisuals.facesRightByDefault",
+      "description": "玩家鱼[6] 等级07 / 模型在预制体初始姿态下是否头朝世界右侧",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "PlayerFish[6]",
+      "value": true
+    },
+    {
+      "name": "PlayerFish[6].FishVisuals.maxTiltAngle",
+      "description": "玩家鱼[6] 等级07 / 上下游动时模型的最大倾斜角",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[6]",
+      "value": 30.0
+    },
+    {
+      "name": "PlayerFish[6].FishVisuals.turnLerpSpeed",
+      "description": "玩家鱼[6] 等级07 / 左右转身和平滑倾斜速度，越大越快",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[6]",
+      "value": 8.0
+    },
+    {
+      "name": "PlayerFish[6].FishVisuals.mirrorLevelTextWithFish",
+      "description": "玩家鱼[6] 等级07 / 文字的左右偏移是否随鱼朝向镜像",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "PlayerFish[6]",
+      "value": true
+    },
+    {
+      "name": "PlayerFish[6].FishVisuals.billboardLevelText",
+      "description": "玩家鱼[6] 等级07 / 文字是否始终朝向主摄像机",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "PlayerFish[6]",
+      "value": true
+    },
+    {
+      "name": "PlayerFish[6].FishVisuals.textSurfaceOffset",
+      "description": "玩家鱼[6] 等级07 / 文字与鱼模型表面沿相机方向的最小间距",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[6]",
+      "value": 0.1
+    },
+    {
+      "name": "PlayerFish[6].FishVisuals.eatPunchDistance",
+      "description": "玩家鱼[6] 等级07 / 吞噬时模型向前轻推的局部距离",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[6]",
+      "value": 0.18
+    },
+    {
+      "name": "PlayerFish[6].FishVisuals.eatPunchScale",
+      "description": "玩家鱼[6] 等级07 / 吞噬时模型放大比例",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[6]",
+      "value": 0.1
+    },
+    {
+      "name": "PlayerFish[6].FishVisuals.eatPunchDuration",
+      "description": "玩家鱼[6] 等级07 / 吞噬前冲和回弹总时长，秒",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[6]",
+      "value": 0.28
+    },
+    {
+      "name": "PlayerFish[6].FishVisuals.eatPunchForwardPart",
+      "description": "玩家鱼[6] 等级07 / 吞噬前冲阶段占总时长的比例",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[6]",
+      "value": 0.32
+    },
+    {
+      "name": "PlayerFish[6].FishVisuals.keepTextSizeDuringPunch",
+      "description": "玩家鱼[6] 等级07 / 吞噬时保持文字大小",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "PlayerFish[6]",
+      "value": true
+    },
+    {
+      "name": "PlayerFish[7].FishCore.invisibilityOpacity",
+      "description": "玩家鱼[7] 等级08 / 隐身时鱼的剩余不透明度，1完全不透明，默认0.75",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "PlayerFish[7]",
+      "value": 0.75
+    },
+    {
+      "name": "PlayerFish[7].FishVisuals.facesRightByDefault",
+      "description": "玩家鱼[7] 等级08 / 模型在预制体初始姿态下是否头朝世界右侧",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "PlayerFish[7]",
+      "value": true
+    },
+    {
+      "name": "PlayerFish[7].FishVisuals.maxTiltAngle",
+      "description": "玩家鱼[7] 等级08 / 上下游动时模型的最大倾斜角",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[7]",
+      "value": 30.0
+    },
+    {
+      "name": "PlayerFish[7].FishVisuals.turnLerpSpeed",
+      "description": "玩家鱼[7] 等级08 / 左右转身和平滑倾斜速度，越大越快",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[7]",
+      "value": 8.0
+    },
+    {
+      "name": "PlayerFish[7].FishVisuals.mirrorLevelTextWithFish",
+      "description": "玩家鱼[7] 等级08 / 文字的左右偏移是否随鱼朝向镜像",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "PlayerFish[7]",
+      "value": true
+    },
+    {
+      "name": "PlayerFish[7].FishVisuals.billboardLevelText",
+      "description": "玩家鱼[7] 等级08 / 文字是否始终朝向主摄像机",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "PlayerFish[7]",
+      "value": true
+    },
+    {
+      "name": "PlayerFish[7].FishVisuals.textSurfaceOffset",
+      "description": "玩家鱼[7] 等级08 / 文字与鱼模型表面沿相机方向的最小间距",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[7]",
+      "value": 0.1
+    },
+    {
+      "name": "PlayerFish[7].FishVisuals.eatPunchDistance",
+      "description": "玩家鱼[7] 等级08 / 吞噬时模型向前轻推的局部距离",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[7]",
+      "value": 0.18
+    },
+    {
+      "name": "PlayerFish[7].FishVisuals.eatPunchScale",
+      "description": "玩家鱼[7] 等级08 / 吞噬时模型放大比例",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[7]",
+      "value": 0.1
+    },
+    {
+      "name": "PlayerFish[7].FishVisuals.eatPunchDuration",
+      "description": "玩家鱼[7] 等级08 / 吞噬前冲和回弹总时长，秒",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[7]",
+      "value": 0.28
+    },
+    {
+      "name": "PlayerFish[7].FishVisuals.eatPunchForwardPart",
+      "description": "玩家鱼[7] 等级08 / 吞噬前冲阶段占总时长的比例",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[7]",
+      "value": 0.32
+    },
+    {
+      "name": "PlayerFish[7].FishVisuals.keepTextSizeDuringPunch",
+      "description": "玩家鱼[7] 等级08 / 吞噬时保持文字大小",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "PlayerFish[7]",
+      "value": true
+    },
+    {
+      "name": "PlayerFish[8].FishCore.invisibilityOpacity",
+      "description": "玩家鱼[8] 等级09 / 隐身时鱼的剩余不透明度，1完全不透明，默认0.75",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "PlayerFish[8]",
+      "value": 0.75
+    },
+    {
+      "name": "PlayerFish[8].FishVisuals.facesRightByDefault",
+      "description": "玩家鱼[8] 等级09 / 模型在预制体初始姿态下是否头朝世界右侧",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "PlayerFish[8]",
+      "value": true
+    },
+    {
+      "name": "PlayerFish[8].FishVisuals.maxTiltAngle",
+      "description": "玩家鱼[8] 等级09 / 上下游动时模型的最大倾斜角",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[8]",
+      "value": 30.0
+    },
+    {
+      "name": "PlayerFish[8].FishVisuals.turnLerpSpeed",
+      "description": "玩家鱼[8] 等级09 / 左右转身和平滑倾斜速度，越大越快",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[8]",
+      "value": 8.0
+    },
+    {
+      "name": "PlayerFish[8].FishVisuals.mirrorLevelTextWithFish",
+      "description": "玩家鱼[8] 等级09 / 文字的左右偏移是否随鱼朝向镜像",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "PlayerFish[8]",
+      "value": true
+    },
+    {
+      "name": "PlayerFish[8].FishVisuals.billboardLevelText",
+      "description": "玩家鱼[8] 等级09 / 文字是否始终朝向主摄像机",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "PlayerFish[8]",
+      "value": true
+    },
+    {
+      "name": "PlayerFish[8].FishVisuals.textSurfaceOffset",
+      "description": "玩家鱼[8] 等级09 / 文字与鱼模型表面沿相机方向的最小间距",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[8]",
+      "value": 0.1
+    },
+    {
+      "name": "PlayerFish[8].FishVisuals.eatPunchDistance",
+      "description": "玩家鱼[8] 等级09 / 吞噬时模型向前轻推的局部距离",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[8]",
+      "value": 0.18
+    },
+    {
+      "name": "PlayerFish[8].FishVisuals.eatPunchScale",
+      "description": "玩家鱼[8] 等级09 / 吞噬时模型放大比例",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[8]",
+      "value": 0.1
+    },
+    {
+      "name": "PlayerFish[8].FishVisuals.eatPunchDuration",
+      "description": "玩家鱼[8] 等级09 / 吞噬前冲和回弹总时长，秒",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[8]",
+      "value": 0.28
+    },
+    {
+      "name": "PlayerFish[8].FishVisuals.eatPunchForwardPart",
+      "description": "玩家鱼[8] 等级09 / 吞噬前冲阶段占总时长的比例",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "PlayerFish[8]",
+      "value": 0.32
+    },
+    {
+      "name": "PlayerFish[8].FishVisuals.keepTextSizeDuringPunch",
+      "description": "玩家鱼[8] 等级09 / 吞噬时保持文字大小",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "PlayerFish[8]",
+      "value": true
+    },
+    {
+      "name": "NPCFish[0].FishCore.invisibilityOpacity",
+      "description": "普通NPC[0] 02 / 隐身时鱼的剩余不透明度，1完全不透明，默认0.75",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "NPCFish[0]",
+      "value": 0.75
+    },
+    {
+      "name": "NPCFish[0].FishVisuals.facesRightByDefault",
+      "description": "普通NPC[0] 02 / 模型在预制体初始姿态下是否头朝世界右侧",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "NPCFish[0]",
+      "value": true
+    },
+    {
+      "name": "NPCFish[0].FishVisuals.maxTiltAngle",
+      "description": "普通NPC[0] 02 / 上下游动时模型的最大倾斜角",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[0]",
+      "value": 30.0
+    },
+    {
+      "name": "NPCFish[0].FishVisuals.turnLerpSpeed",
+      "description": "普通NPC[0] 02 / 左右转身和平滑倾斜速度，越大越快",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[0]",
+      "value": 8.0
+    },
+    {
+      "name": "NPCFish[0].FishVisuals.mirrorLevelTextWithFish",
+      "description": "普通NPC[0] 02 / 文字的左右偏移是否随鱼朝向镜像",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "NPCFish[0]",
+      "value": true
+    },
+    {
+      "name": "NPCFish[0].FishVisuals.billboardLevelText",
+      "description": "普通NPC[0] 02 / 文字是否始终朝向主摄像机",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "NPCFish[0]",
+      "value": true
+    },
+    {
+      "name": "NPCFish[0].FishVisuals.textSurfaceOffset",
+      "description": "普通NPC[0] 02 / 文字与鱼模型表面沿相机方向的最小间距",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[0]",
+      "value": 0.1
+    },
+    {
+      "name": "NPCFish[0].FishVisuals.eatPunchDistance",
+      "description": "普通NPC[0] 02 / 吞噬时模型向前轻推的局部距离",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[0]",
+      "value": 0.18
+    },
+    {
+      "name": "NPCFish[0].FishVisuals.eatPunchScale",
+      "description": "普通NPC[0] 02 / 吞噬时模型放大比例",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[0]",
+      "value": 0.1
+    },
+    {
+      "name": "NPCFish[0].FishVisuals.eatPunchDuration",
+      "description": "普通NPC[0] 02 / 吞噬前冲和回弹总时长，秒",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[0]",
+      "value": 0.28
+    },
+    {
+      "name": "NPCFish[0].FishVisuals.eatPunchForwardPart",
+      "description": "普通NPC[0] 02 / 吞噬前冲阶段占总时长的比例",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[0]",
+      "value": 0.32
+    },
+    {
+      "name": "NPCFish[0].FishVisuals.keepTextSizeDuringPunch",
+      "description": "普通NPC[0] 02 / 吞噬时保持文字大小",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "NPCFish[0]",
+      "value": true
+    },
+    {
+      "name": "NPCFish[1].FishCore.invisibilityOpacity",
+      "description": "普通NPC[1] 01 / 隐身时鱼的剩余不透明度，1完全不透明，默认0.75",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "NPCFish[1]",
+      "value": 0.75
+    },
+    {
+      "name": "NPCFish[1].FishVisuals.facesRightByDefault",
+      "description": "普通NPC[1] 01 / 模型在预制体初始姿态下是否头朝世界右侧",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "NPCFish[1]",
+      "value": true
+    },
+    {
+      "name": "NPCFish[1].FishVisuals.maxTiltAngle",
+      "description": "普通NPC[1] 01 / 上下游动时模型的最大倾斜角",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[1]",
+      "value": 30.0
+    },
+    {
+      "name": "NPCFish[1].FishVisuals.turnLerpSpeed",
+      "description": "普通NPC[1] 01 / 左右转身和平滑倾斜速度，越大越快",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[1]",
+      "value": 8.0
+    },
+    {
+      "name": "NPCFish[1].FishVisuals.mirrorLevelTextWithFish",
+      "description": "普通NPC[1] 01 / 文字的左右偏移是否随鱼朝向镜像",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "NPCFish[1]",
+      "value": true
+    },
+    {
+      "name": "NPCFish[1].FishVisuals.billboardLevelText",
+      "description": "普通NPC[1] 01 / 文字是否始终朝向主摄像机",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "NPCFish[1]",
+      "value": true
+    },
+    {
+      "name": "NPCFish[1].FishVisuals.textSurfaceOffset",
+      "description": "普通NPC[1] 01 / 文字与鱼模型表面沿相机方向的最小间距",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[1]",
+      "value": 0.1
+    },
+    {
+      "name": "NPCFish[1].FishVisuals.eatPunchDistance",
+      "description": "普通NPC[1] 01 / 吞噬时模型向前轻推的局部距离",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[1]",
+      "value": 0.18
+    },
+    {
+      "name": "NPCFish[1].FishVisuals.eatPunchScale",
+      "description": "普通NPC[1] 01 / 吞噬时模型放大比例",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[1]",
+      "value": 0.1
+    },
+    {
+      "name": "NPCFish[1].FishVisuals.eatPunchDuration",
+      "description": "普通NPC[1] 01 / 吞噬前冲和回弹总时长，秒",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[1]",
+      "value": 0.28
+    },
+    {
+      "name": "NPCFish[1].FishVisuals.eatPunchForwardPart",
+      "description": "普通NPC[1] 01 / 吞噬前冲阶段占总时长的比例",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[1]",
+      "value": 0.32
+    },
+    {
+      "name": "NPCFish[1].FishVisuals.keepTextSizeDuringPunch",
+      "description": "普通NPC[1] 01 / 吞噬时保持文字大小",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "NPCFish[1]",
+      "value": true
+    },
+    {
+      "name": "NPCFish[2].FishCore.invisibilityOpacity",
+      "description": "普通NPC[2] 03 / 隐身时鱼的剩余不透明度，1完全不透明，默认0.75",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "NPCFish[2]",
+      "value": 0.75
+    },
+    {
+      "name": "NPCFish[2].FishVisuals.facesRightByDefault",
+      "description": "普通NPC[2] 03 / 模型在预制体初始姿态下是否头朝世界右侧",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "NPCFish[2]",
+      "value": true
+    },
+    {
+      "name": "NPCFish[2].FishVisuals.maxTiltAngle",
+      "description": "普通NPC[2] 03 / 上下游动时模型的最大倾斜角",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[2]",
+      "value": 30.0
+    },
+    {
+      "name": "NPCFish[2].FishVisuals.turnLerpSpeed",
+      "description": "普通NPC[2] 03 / 左右转身和平滑倾斜速度，越大越快",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[2]",
+      "value": 8.0
+    },
+    {
+      "name": "NPCFish[2].FishVisuals.mirrorLevelTextWithFish",
+      "description": "普通NPC[2] 03 / 文字的左右偏移是否随鱼朝向镜像",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "NPCFish[2]",
+      "value": true
+    },
+    {
+      "name": "NPCFish[2].FishVisuals.billboardLevelText",
+      "description": "普通NPC[2] 03 / 文字是否始终朝向主摄像机",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "NPCFish[2]",
+      "value": true
+    },
+    {
+      "name": "NPCFish[2].FishVisuals.textSurfaceOffset",
+      "description": "普通NPC[2] 03 / 文字与鱼模型表面沿相机方向的最小间距",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[2]",
+      "value": 0.1
+    },
+    {
+      "name": "NPCFish[2].FishVisuals.eatPunchDistance",
+      "description": "普通NPC[2] 03 / 吞噬时模型向前轻推的局部距离",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[2]",
+      "value": 0.18
+    },
+    {
+      "name": "NPCFish[2].FishVisuals.eatPunchScale",
+      "description": "普通NPC[2] 03 / 吞噬时模型放大比例",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[2]",
+      "value": 0.1
+    },
+    {
+      "name": "NPCFish[2].FishVisuals.eatPunchDuration",
+      "description": "普通NPC[2] 03 / 吞噬前冲和回弹总时长，秒",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[2]",
+      "value": 0.28
+    },
+    {
+      "name": "NPCFish[2].FishVisuals.eatPunchForwardPart",
+      "description": "普通NPC[2] 03 / 吞噬前冲阶段占总时长的比例",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[2]",
+      "value": 0.32
+    },
+    {
+      "name": "NPCFish[2].FishVisuals.keepTextSizeDuringPunch",
+      "description": "普通NPC[2] 03 / 吞噬时保持文字大小",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "NPCFish[2]",
+      "value": true
+    },
+    {
+      "name": "NPCFish[3].FishCore.invisibilityOpacity",
+      "description": "普通NPC[3] 04 / 隐身时鱼的剩余不透明度，1完全不透明，默认0.75",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "NPCFish[3]",
+      "value": 0.75
+    },
+    {
+      "name": "NPCFish[3].FishVisuals.facesRightByDefault",
+      "description": "普通NPC[3] 04 / 模型在预制体初始姿态下是否头朝世界右侧",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "NPCFish[3]",
+      "value": true
+    },
+    {
+      "name": "NPCFish[3].FishVisuals.maxTiltAngle",
+      "description": "普通NPC[3] 04 / 上下游动时模型的最大倾斜角",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[3]",
+      "value": 30.0
+    },
+    {
+      "name": "NPCFish[3].FishVisuals.turnLerpSpeed",
+      "description": "普通NPC[3] 04 / 左右转身和平滑倾斜速度，越大越快",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[3]",
+      "value": 8.0
+    },
+    {
+      "name": "NPCFish[3].FishVisuals.mirrorLevelTextWithFish",
+      "description": "普通NPC[3] 04 / 文字的左右偏移是否随鱼朝向镜像",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "NPCFish[3]",
+      "value": true
+    },
+    {
+      "name": "NPCFish[3].FishVisuals.billboardLevelText",
+      "description": "普通NPC[3] 04 / 文字是否始终朝向主摄像机",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "NPCFish[3]",
+      "value": true
+    },
+    {
+      "name": "NPCFish[3].FishVisuals.textSurfaceOffset",
+      "description": "普通NPC[3] 04 / 文字与鱼模型表面沿相机方向的最小间距",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[3]",
+      "value": 0.1
+    },
+    {
+      "name": "NPCFish[3].FishVisuals.eatPunchDistance",
+      "description": "普通NPC[3] 04 / 吞噬时模型向前轻推的局部距离",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[3]",
+      "value": 0.18
+    },
+    {
+      "name": "NPCFish[3].FishVisuals.eatPunchScale",
+      "description": "普通NPC[3] 04 / 吞噬时模型放大比例",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[3]",
+      "value": 0.1
+    },
+    {
+      "name": "NPCFish[3].FishVisuals.eatPunchDuration",
+      "description": "普通NPC[3] 04 / 吞噬前冲和回弹总时长，秒",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[3]",
+      "value": 0.28
+    },
+    {
+      "name": "NPCFish[3].FishVisuals.eatPunchForwardPart",
+      "description": "普通NPC[3] 04 / 吞噬前冲阶段占总时长的比例",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[3]",
+      "value": 0.32
+    },
+    {
+      "name": "NPCFish[3].FishVisuals.keepTextSizeDuringPunch",
+      "description": "普通NPC[3] 04 / 吞噬时保持文字大小",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "NPCFish[3]",
+      "value": true
+    },
+    {
+      "name": "NPCFish[4].FishCore.invisibilityOpacity",
+      "description": "普通NPC[4] 05 / 隐身时鱼的剩余不透明度，1完全不透明，默认0.75",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "NPCFish[4]",
+      "value": 0.75
+    },
+    {
+      "name": "NPCFish[4].FishVisuals.facesRightByDefault",
+      "description": "普通NPC[4] 05 / 模型在预制体初始姿态下是否头朝世界右侧",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "NPCFish[4]",
+      "value": true
+    },
+    {
+      "name": "NPCFish[4].FishVisuals.maxTiltAngle",
+      "description": "普通NPC[4] 05 / 上下游动时模型的最大倾斜角",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[4]",
+      "value": 30.0
+    },
+    {
+      "name": "NPCFish[4].FishVisuals.turnLerpSpeed",
+      "description": "普通NPC[4] 05 / 左右转身和平滑倾斜速度，越大越快",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[4]",
+      "value": 8.0
+    },
+    {
+      "name": "NPCFish[4].FishVisuals.mirrorLevelTextWithFish",
+      "description": "普通NPC[4] 05 / 文字的左右偏移是否随鱼朝向镜像",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "NPCFish[4]",
+      "value": true
+    },
+    {
+      "name": "NPCFish[4].FishVisuals.billboardLevelText",
+      "description": "普通NPC[4] 05 / 文字是否始终朝向主摄像机",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "NPCFish[4]",
+      "value": true
+    },
+    {
+      "name": "NPCFish[4].FishVisuals.textSurfaceOffset",
+      "description": "普通NPC[4] 05 / 文字与鱼模型表面沿相机方向的最小间距",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[4]",
+      "value": 0.1
+    },
+    {
+      "name": "NPCFish[4].FishVisuals.eatPunchDistance",
+      "description": "普通NPC[4] 05 / 吞噬时模型向前轻推的局部距离",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[4]",
+      "value": 0.18
+    },
+    {
+      "name": "NPCFish[4].FishVisuals.eatPunchScale",
+      "description": "普通NPC[4] 05 / 吞噬时模型放大比例",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[4]",
+      "value": 0.1
+    },
+    {
+      "name": "NPCFish[4].FishVisuals.eatPunchDuration",
+      "description": "普通NPC[4] 05 / 吞噬前冲和回弹总时长，秒",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[4]",
+      "value": 0.28
+    },
+    {
+      "name": "NPCFish[4].FishVisuals.eatPunchForwardPart",
+      "description": "普通NPC[4] 05 / 吞噬前冲阶段占总时长的比例",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[4]",
+      "value": 0.32
+    },
+    {
+      "name": "NPCFish[4].FishVisuals.keepTextSizeDuringPunch",
+      "description": "普通NPC[4] 05 / 吞噬时保持文字大小",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "NPCFish[4]",
+      "value": true
+    },
+    {
+      "name": "NPCFish[5].FishCore.invisibilityOpacity",
+      "description": "普通NPC[5] 06 / 隐身时鱼的剩余不透明度，1完全不透明，默认0.75",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "NPCFish[5]",
+      "value": 0.75
+    },
+    {
+      "name": "NPCFish[5].FishVisuals.facesRightByDefault",
+      "description": "普通NPC[5] 06 / 模型在预制体初始姿态下是否头朝世界右侧",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "NPCFish[5]",
+      "value": true
+    },
+    {
+      "name": "NPCFish[5].FishVisuals.maxTiltAngle",
+      "description": "普通NPC[5] 06 / 上下游动时模型的最大倾斜角",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[5]",
+      "value": 30.0
+    },
+    {
+      "name": "NPCFish[5].FishVisuals.turnLerpSpeed",
+      "description": "普通NPC[5] 06 / 左右转身和平滑倾斜速度，越大越快",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[5]",
+      "value": 8.0
+    },
+    {
+      "name": "NPCFish[5].FishVisuals.mirrorLevelTextWithFish",
+      "description": "普通NPC[5] 06 / 文字的左右偏移是否随鱼朝向镜像",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "NPCFish[5]",
+      "value": true
+    },
+    {
+      "name": "NPCFish[5].FishVisuals.billboardLevelText",
+      "description": "普通NPC[5] 06 / 文字是否始终朝向主摄像机",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "NPCFish[5]",
+      "value": true
+    },
+    {
+      "name": "NPCFish[5].FishVisuals.textSurfaceOffset",
+      "description": "普通NPC[5] 06 / 文字与鱼模型表面沿相机方向的最小间距",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[5]",
+      "value": 0.1
+    },
+    {
+      "name": "NPCFish[5].FishVisuals.eatPunchDistance",
+      "description": "普通NPC[5] 06 / 吞噬时模型向前轻推的局部距离",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[5]",
+      "value": 0.18
+    },
+    {
+      "name": "NPCFish[5].FishVisuals.eatPunchScale",
+      "description": "普通NPC[5] 06 / 吞噬时模型放大比例",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[5]",
+      "value": 0.1
+    },
+    {
+      "name": "NPCFish[5].FishVisuals.eatPunchDuration",
+      "description": "普通NPC[5] 06 / 吞噬前冲和回弹总时长，秒",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[5]",
+      "value": 0.28
+    },
+    {
+      "name": "NPCFish[5].FishVisuals.eatPunchForwardPart",
+      "description": "普通NPC[5] 06 / 吞噬前冲阶段占总时长的比例",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[5]",
+      "value": 0.32
+    },
+    {
+      "name": "NPCFish[5].FishVisuals.keepTextSizeDuringPunch",
+      "description": "普通NPC[5] 06 / 吞噬时保持文字大小",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "NPCFish[5]",
+      "value": true
+    },
+    {
+      "name": "NPCFish[6].FishCore.invisibilityOpacity",
+      "description": "普通NPC[6] 07 / 隐身时鱼的剩余不透明度，1完全不透明，默认0.75",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "NPCFish[6]",
+      "value": 0.75
+    },
+    {
+      "name": "NPCFish[6].FishVisuals.facesRightByDefault",
+      "description": "普通NPC[6] 07 / 模型在预制体初始姿态下是否头朝世界右侧",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "NPCFish[6]",
+      "value": true
+    },
+    {
+      "name": "NPCFish[6].FishVisuals.maxTiltAngle",
+      "description": "普通NPC[6] 07 / 上下游动时模型的最大倾斜角",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[6]",
+      "value": 30.0
+    },
+    {
+      "name": "NPCFish[6].FishVisuals.turnLerpSpeed",
+      "description": "普通NPC[6] 07 / 左右转身和平滑倾斜速度，越大越快",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[6]",
+      "value": 8.0
+    },
+    {
+      "name": "NPCFish[6].FishVisuals.mirrorLevelTextWithFish",
+      "description": "普通NPC[6] 07 / 文字的左右偏移是否随鱼朝向镜像",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "NPCFish[6]",
+      "value": true
+    },
+    {
+      "name": "NPCFish[6].FishVisuals.billboardLevelText",
+      "description": "普通NPC[6] 07 / 文字是否始终朝向主摄像机",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "NPCFish[6]",
+      "value": true
+    },
+    {
+      "name": "NPCFish[6].FishVisuals.textSurfaceOffset",
+      "description": "普通NPC[6] 07 / 文字与鱼模型表面沿相机方向的最小间距",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[6]",
+      "value": 0.1
+    },
+    {
+      "name": "NPCFish[6].FishVisuals.eatPunchDistance",
+      "description": "普通NPC[6] 07 / 吞噬时模型向前轻推的局部距离",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[6]",
+      "value": 0.18
+    },
+    {
+      "name": "NPCFish[6].FishVisuals.eatPunchScale",
+      "description": "普通NPC[6] 07 / 吞噬时模型放大比例",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[6]",
+      "value": 0.1
+    },
+    {
+      "name": "NPCFish[6].FishVisuals.eatPunchDuration",
+      "description": "普通NPC[6] 07 / 吞噬前冲和回弹总时长，秒",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[6]",
+      "value": 0.28
+    },
+    {
+      "name": "NPCFish[6].FishVisuals.eatPunchForwardPart",
+      "description": "普通NPC[6] 07 / 吞噬前冲阶段占总时长的比例",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[6]",
+      "value": 0.32
+    },
+    {
+      "name": "NPCFish[6].FishVisuals.keepTextSizeDuringPunch",
+      "description": "普通NPC[6] 07 / 吞噬时保持文字大小",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "NPCFish[6]",
+      "value": true
+    },
+    {
+      "name": "NPCFish[7].FishCore.invisibilityOpacity",
+      "description": "普通NPC[7] 08 / 隐身时鱼的剩余不透明度，1完全不透明，默认0.75",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "NPCFish[7]",
+      "value": 0.75
+    },
+    {
+      "name": "NPCFish[7].FishVisuals.facesRightByDefault",
+      "description": "普通NPC[7] 08 / 模型在预制体初始姿态下是否头朝世界右侧",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "NPCFish[7]",
+      "value": true
+    },
+    {
+      "name": "NPCFish[7].FishVisuals.maxTiltAngle",
+      "description": "普通NPC[7] 08 / 上下游动时模型的最大倾斜角",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[7]",
+      "value": 30.0
+    },
+    {
+      "name": "NPCFish[7].FishVisuals.turnLerpSpeed",
+      "description": "普通NPC[7] 08 / 左右转身和平滑倾斜速度，越大越快",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[7]",
+      "value": 8.0
+    },
+    {
+      "name": "NPCFish[7].FishVisuals.mirrorLevelTextWithFish",
+      "description": "普通NPC[7] 08 / 文字的左右偏移是否随鱼朝向镜像",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "NPCFish[7]",
+      "value": true
+    },
+    {
+      "name": "NPCFish[7].FishVisuals.billboardLevelText",
+      "description": "普通NPC[7] 08 / 文字是否始终朝向主摄像机",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "NPCFish[7]",
+      "value": true
+    },
+    {
+      "name": "NPCFish[7].FishVisuals.textSurfaceOffset",
+      "description": "普通NPC[7] 08 / 文字与鱼模型表面沿相机方向的最小间距",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[7]",
+      "value": 0.1
+    },
+    {
+      "name": "NPCFish[7].FishVisuals.eatPunchDistance",
+      "description": "普通NPC[7] 08 / 吞噬时模型向前轻推的局部距离",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[7]",
+      "value": 0.18
+    },
+    {
+      "name": "NPCFish[7].FishVisuals.eatPunchScale",
+      "description": "普通NPC[7] 08 / 吞噬时模型放大比例",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[7]",
+      "value": 0.1
+    },
+    {
+      "name": "NPCFish[7].FishVisuals.eatPunchDuration",
+      "description": "普通NPC[7] 08 / 吞噬前冲和回弹总时长，秒",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[7]",
+      "value": 0.28
+    },
+    {
+      "name": "NPCFish[7].FishVisuals.eatPunchForwardPart",
+      "description": "普通NPC[7] 08 / 吞噬前冲阶段占总时长的比例",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[7]",
+      "value": 0.32
+    },
+    {
+      "name": "NPCFish[7].FishVisuals.keepTextSizeDuringPunch",
+      "description": "普通NPC[7] 08 / 吞噬时保持文字大小",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "NPCFish[7]",
+      "value": true
+    },
+    {
+      "name": "NPCFish[8].FishCore.invisibilityOpacity",
+      "description": "普通NPC[8] 10 / 隐身时鱼的剩余不透明度，1完全不透明，默认0.75",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "NPCFish[8]",
+      "value": 0.75
+    },
+    {
+      "name": "NPCFish[8].FishVisuals.facesRightByDefault",
+      "description": "普通NPC[8] 10 / 模型在预制体初始姿态下是否头朝世界右侧",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "NPCFish[8]",
+      "value": true
+    },
+    {
+      "name": "NPCFish[8].FishVisuals.maxTiltAngle",
+      "description": "普通NPC[8] 10 / 上下游动时模型的最大倾斜角",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[8]",
+      "value": 30.0
+    },
+    {
+      "name": "NPCFish[8].FishVisuals.turnLerpSpeed",
+      "description": "普通NPC[8] 10 / 左右转身和平滑倾斜速度，越大越快",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[8]",
+      "value": 8.0
+    },
+    {
+      "name": "NPCFish[8].FishVisuals.mirrorLevelTextWithFish",
+      "description": "普通NPC[8] 10 / 文字的左右偏移是否随鱼朝向镜像",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "NPCFish[8]",
+      "value": true
+    },
+    {
+      "name": "NPCFish[8].FishVisuals.billboardLevelText",
+      "description": "普通NPC[8] 10 / 文字是否始终朝向主摄像机",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "NPCFish[8]",
+      "value": true
+    },
+    {
+      "name": "NPCFish[8].FishVisuals.textSurfaceOffset",
+      "description": "普通NPC[8] 10 / 文字与鱼模型表面沿相机方向的最小间距",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[8]",
+      "value": 0.1
+    },
+    {
+      "name": "NPCFish[8].FishVisuals.eatPunchDistance",
+      "description": "普通NPC[8] 10 / 吞噬时模型向前轻推的局部距离",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[8]",
+      "value": 0.18
+    },
+    {
+      "name": "NPCFish[8].FishVisuals.eatPunchScale",
+      "description": "普通NPC[8] 10 / 吞噬时模型放大比例",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[8]",
+      "value": 0.1
+    },
+    {
+      "name": "NPCFish[8].FishVisuals.eatPunchDuration",
+      "description": "普通NPC[8] 10 / 吞噬前冲和回弹总时长，秒",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[8]",
+      "value": 0.28
+    },
+    {
+      "name": "NPCFish[8].FishVisuals.eatPunchForwardPart",
+      "description": "普通NPC[8] 10 / 吞噬前冲阶段占总时长的比例",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[8]",
+      "value": 0.32
+    },
+    {
+      "name": "NPCFish[8].FishVisuals.keepTextSizeDuringPunch",
+      "description": "普通NPC[8] 10 / 吞噬时保持文字大小",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "NPCFish[8]",
+      "value": true
+    },
+    {
+      "name": "NPCFish[9].FishCore.invisibilityOpacity",
+      "description": "普通NPC[9] 11 / 隐身时鱼的剩余不透明度，1完全不透明，默认0.75",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "NPCFish[9]",
+      "value": 0.75
+    },
+    {
+      "name": "NPCFish[9].FishVisuals.facesRightByDefault",
+      "description": "普通NPC[9] 11 / 模型在预制体初始姿态下是否头朝世界右侧",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "NPCFish[9]",
+      "value": true
+    },
+    {
+      "name": "NPCFish[9].FishVisuals.maxTiltAngle",
+      "description": "普通NPC[9] 11 / 上下游动时模型的最大倾斜角",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[9]",
+      "value": 30.0
+    },
+    {
+      "name": "NPCFish[9].FishVisuals.turnLerpSpeed",
+      "description": "普通NPC[9] 11 / 左右转身和平滑倾斜速度，越大越快",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[9]",
+      "value": 8.0
+    },
+    {
+      "name": "NPCFish[9].FishVisuals.mirrorLevelTextWithFish",
+      "description": "普通NPC[9] 11 / 文字的左右偏移是否随鱼朝向镜像",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "NPCFish[9]",
+      "value": true
+    },
+    {
+      "name": "NPCFish[9].FishVisuals.billboardLevelText",
+      "description": "普通NPC[9] 11 / 文字是否始终朝向主摄像机",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "NPCFish[9]",
+      "value": true
+    },
+    {
+      "name": "NPCFish[9].FishVisuals.textSurfaceOffset",
+      "description": "普通NPC[9] 11 / 文字与鱼模型表面沿相机方向的最小间距",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[9]",
+      "value": 0.1
+    },
+    {
+      "name": "NPCFish[9].FishVisuals.eatPunchDistance",
+      "description": "普通NPC[9] 11 / 吞噬时模型向前轻推的局部距离",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[9]",
+      "value": 0.18
+    },
+    {
+      "name": "NPCFish[9].FishVisuals.eatPunchScale",
+      "description": "普通NPC[9] 11 / 吞噬时模型放大比例",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[9]",
+      "value": 0.1
+    },
+    {
+      "name": "NPCFish[9].FishVisuals.eatPunchDuration",
+      "description": "普通NPC[9] 11 / 吞噬前冲和回弹总时长，秒",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[9]",
+      "value": 0.28
+    },
+    {
+      "name": "NPCFish[9].FishVisuals.eatPunchForwardPart",
+      "description": "普通NPC[9] 11 / 吞噬前冲阶段占总时长的比例",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[9]",
+      "value": 0.32
+    },
+    {
+      "name": "NPCFish[9].FishVisuals.keepTextSizeDuringPunch",
+      "description": "普通NPC[9] 11 / 吞噬时保持文字大小",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "NPCFish[9]",
+      "value": true
+    },
+    {
+      "name": "NPCFish[10].FishCore.invisibilityOpacity",
+      "description": "普通NPC[10] 12 / 隐身时鱼的剩余不透明度，1完全不透明，默认0.75",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "NPCFish[10]",
+      "value": 0.75
+    },
+    {
+      "name": "NPCFish[10].FishVisuals.facesRightByDefault",
+      "description": "普通NPC[10] 12 / 模型在预制体初始姿态下是否头朝世界右侧",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "NPCFish[10]",
+      "value": true
+    },
+    {
+      "name": "NPCFish[10].FishVisuals.maxTiltAngle",
+      "description": "普通NPC[10] 12 / 上下游动时模型的最大倾斜角",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[10]",
+      "value": 30.0
+    },
+    {
+      "name": "NPCFish[10].FishVisuals.turnLerpSpeed",
+      "description": "普通NPC[10] 12 / 左右转身和平滑倾斜速度，越大越快",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[10]",
+      "value": 8.0
+    },
+    {
+      "name": "NPCFish[10].FishVisuals.mirrorLevelTextWithFish",
+      "description": "普通NPC[10] 12 / 文字的左右偏移是否随鱼朝向镜像",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "NPCFish[10]",
+      "value": true
+    },
+    {
+      "name": "NPCFish[10].FishVisuals.billboardLevelText",
+      "description": "普通NPC[10] 12 / 文字是否始终朝向主摄像机",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "NPCFish[10]",
+      "value": true
+    },
+    {
+      "name": "NPCFish[10].FishVisuals.textSurfaceOffset",
+      "description": "普通NPC[10] 12 / 文字与鱼模型表面沿相机方向的最小间距",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[10]",
+      "value": 0.1
+    },
+    {
+      "name": "NPCFish[10].FishVisuals.eatPunchDistance",
+      "description": "普通NPC[10] 12 / 吞噬时模型向前轻推的局部距离",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[10]",
+      "value": 0.18
+    },
+    {
+      "name": "NPCFish[10].FishVisuals.eatPunchScale",
+      "description": "普通NPC[10] 12 / 吞噬时模型放大比例",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[10]",
+      "value": 0.1
+    },
+    {
+      "name": "NPCFish[10].FishVisuals.eatPunchDuration",
+      "description": "普通NPC[10] 12 / 吞噬前冲和回弹总时长，秒",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[10]",
+      "value": 0.28
+    },
+    {
+      "name": "NPCFish[10].FishVisuals.eatPunchForwardPart",
+      "description": "普通NPC[10] 12 / 吞噬前冲阶段占总时长的比例",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[10]",
+      "value": 0.32
+    },
+    {
+      "name": "NPCFish[10].FishVisuals.keepTextSizeDuringPunch",
+      "description": "普通NPC[10] 12 / 吞噬时保持文字大小",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "NPCFish[10]",
+      "value": true
+    },
+    {
+      "name": "NPCFish[11].FishCore.invisibilityOpacity",
+      "description": "普通NPC[11] 13 / 隐身时鱼的剩余不透明度，1完全不透明，默认0.75",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "NPCFish[11]",
+      "value": 0.75
+    },
+    {
+      "name": "NPCFish[11].FishVisuals.facesRightByDefault",
+      "description": "普通NPC[11] 13 / 模型在预制体初始姿态下是否头朝世界右侧",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "NPCFish[11]",
+      "value": true
+    },
+    {
+      "name": "NPCFish[11].FishVisuals.maxTiltAngle",
+      "description": "普通NPC[11] 13 / 上下游动时模型的最大倾斜角",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[11]",
+      "value": 30.0
+    },
+    {
+      "name": "NPCFish[11].FishVisuals.turnLerpSpeed",
+      "description": "普通NPC[11] 13 / 左右转身和平滑倾斜速度，越大越快",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[11]",
+      "value": 8.0
+    },
+    {
+      "name": "NPCFish[11].FishVisuals.mirrorLevelTextWithFish",
+      "description": "普通NPC[11] 13 / 文字的左右偏移是否随鱼朝向镜像",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "NPCFish[11]",
+      "value": true
+    },
+    {
+      "name": "NPCFish[11].FishVisuals.billboardLevelText",
+      "description": "普通NPC[11] 13 / 文字是否始终朝向主摄像机",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "NPCFish[11]",
+      "value": true
+    },
+    {
+      "name": "NPCFish[11].FishVisuals.textSurfaceOffset",
+      "description": "普通NPC[11] 13 / 文字与鱼模型表面沿相机方向的最小间距",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[11]",
+      "value": 0.1
+    },
+    {
+      "name": "NPCFish[11].FishVisuals.eatPunchDistance",
+      "description": "普通NPC[11] 13 / 吞噬时模型向前轻推的局部距离",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[11]",
+      "value": 0.18
+    },
+    {
+      "name": "NPCFish[11].FishVisuals.eatPunchScale",
+      "description": "普通NPC[11] 13 / 吞噬时模型放大比例",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[11]",
+      "value": 0.1
+    },
+    {
+      "name": "NPCFish[11].FishVisuals.eatPunchDuration",
+      "description": "普通NPC[11] 13 / 吞噬前冲和回弹总时长，秒",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[11]",
+      "value": 0.28
+    },
+    {
+      "name": "NPCFish[11].FishVisuals.eatPunchForwardPart",
+      "description": "普通NPC[11] 13 / 吞噬前冲阶段占总时长的比例",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "NPCFish[11]",
+      "value": 0.32
+    },
+    {
+      "name": "NPCFish[11].FishVisuals.keepTextSizeDuringPunch",
+      "description": "普通NPC[11] 13 / 吞噬时保持文字大小",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "NPCFish[11]",
+      "value": true
+    },
+    {
+      "name": "SpecialFish[0].FishCore.invisibilityOpacity",
+      "description": "特殊鱼[0] 闪电鱼 / 隐身时鱼的剩余不透明度，1完全不透明，默认0.75",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "SpecialFish[0]",
+      "value": 0.75
+    },
+    {
+      "name": "SpecialFish[0].FishVisuals.facesRightByDefault",
+      "description": "特殊鱼[0] 闪电鱼 / 模型在预制体初始姿态下是否头朝世界右侧",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "SpecialFish[0]",
+      "value": true
+    },
+    {
+      "name": "SpecialFish[0].FishVisuals.maxTiltAngle",
+      "description": "特殊鱼[0] 闪电鱼 / 上下游动时模型的最大倾斜角",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "SpecialFish[0]",
+      "value": 30.0
+    },
+    {
+      "name": "SpecialFish[0].FishVisuals.turnLerpSpeed",
+      "description": "特殊鱼[0] 闪电鱼 / 左右转身和平滑倾斜速度，越大越快",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "SpecialFish[0]",
+      "value": 8.0
+    },
+    {
+      "name": "SpecialFish[0].FishVisuals.mirrorLevelTextWithFish",
+      "description": "特殊鱼[0] 闪电鱼 / 文字的左右偏移是否随鱼朝向镜像",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "SpecialFish[0]",
+      "value": true
+    },
+    {
+      "name": "SpecialFish[0].FishVisuals.billboardLevelText",
+      "description": "特殊鱼[0] 闪电鱼 / 文字是否始终朝向主摄像机",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "SpecialFish[0]",
+      "value": true
+    },
+    {
+      "name": "SpecialFish[0].FishVisuals.textSurfaceOffset",
+      "description": "特殊鱼[0] 闪电鱼 / 文字与鱼模型表面沿相机方向的最小间距",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "SpecialFish[0]",
+      "value": 0.1
+    },
+    {
+      "name": "SpecialFish[0].FishVisuals.eatPunchDistance",
+      "description": "特殊鱼[0] 闪电鱼 / 吞噬时模型向前轻推的局部距离",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "SpecialFish[0]",
+      "value": 0.18
+    },
+    {
+      "name": "SpecialFish[0].FishVisuals.eatPunchScale",
+      "description": "特殊鱼[0] 闪电鱼 / 吞噬时模型放大比例",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "SpecialFish[0]",
+      "value": 0.1
+    },
+    {
+      "name": "SpecialFish[0].FishVisuals.eatPunchDuration",
+      "description": "特殊鱼[0] 闪电鱼 / 吞噬前冲和回弹总时长，秒",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "SpecialFish[0]",
+      "value": 0.28
+    },
+    {
+      "name": "SpecialFish[0].FishVisuals.eatPunchForwardPart",
+      "description": "特殊鱼[0] 闪电鱼 / 吞噬前冲阶段占总时长的比例",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "SpecialFish[0]",
+      "value": 0.32
+    },
+    {
+      "name": "SpecialFish[0].FishVisuals.keepTextSizeDuringPunch",
+      "description": "特殊鱼[0] 闪电鱼 / 吞噬时保持文字大小",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "SpecialFish[0]",
+      "value": true
+    },
+    {
+      "name": "SpecialFish[1].FishCore.invisibilityOpacity",
+      "description": "特殊鱼[1] 巨人鱼 / 隐身时鱼的剩余不透明度，1完全不透明，默认0.75",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "SpecialFish[1]",
+      "value": 0.75
+    },
+    {
+      "name": "SpecialFish[1].FishVisuals.facesRightByDefault",
+      "description": "特殊鱼[1] 巨人鱼 / 模型在预制体初始姿态下是否头朝世界右侧",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "SpecialFish[1]",
+      "value": true
+    },
+    {
+      "name": "SpecialFish[1].FishVisuals.maxTiltAngle",
+      "description": "特殊鱼[1] 巨人鱼 / 上下游动时模型的最大倾斜角",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "SpecialFish[1]",
+      "value": 30.0
+    },
+    {
+      "name": "SpecialFish[1].FishVisuals.turnLerpSpeed",
+      "description": "特殊鱼[1] 巨人鱼 / 左右转身和平滑倾斜速度，越大越快",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "SpecialFish[1]",
+      "value": 8.0
+    },
+    {
+      "name": "SpecialFish[1].FishVisuals.mirrorLevelTextWithFish",
+      "description": "特殊鱼[1] 巨人鱼 / 文字的左右偏移是否随鱼朝向镜像",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "SpecialFish[1]",
+      "value": true
+    },
+    {
+      "name": "SpecialFish[1].FishVisuals.billboardLevelText",
+      "description": "特殊鱼[1] 巨人鱼 / 文字是否始终朝向主摄像机",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "SpecialFish[1]",
+      "value": true
+    },
+    {
+      "name": "SpecialFish[1].FishVisuals.textSurfaceOffset",
+      "description": "特殊鱼[1] 巨人鱼 / 文字与鱼模型表面沿相机方向的最小间距",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "SpecialFish[1]",
+      "value": 0.1
+    },
+    {
+      "name": "SpecialFish[1].FishVisuals.eatPunchDistance",
+      "description": "特殊鱼[1] 巨人鱼 / 吞噬时模型向前轻推的局部距离",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "SpecialFish[1]",
+      "value": 0.18
+    },
+    {
+      "name": "SpecialFish[1].FishVisuals.eatPunchScale",
+      "description": "特殊鱼[1] 巨人鱼 / 吞噬时模型放大比例",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "SpecialFish[1]",
+      "value": 0.1
+    },
+    {
+      "name": "SpecialFish[1].FishVisuals.eatPunchDuration",
+      "description": "特殊鱼[1] 巨人鱼 / 吞噬前冲和回弹总时长，秒",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "SpecialFish[1]",
+      "value": 0.28
+    },
+    {
+      "name": "SpecialFish[1].FishVisuals.eatPunchForwardPart",
+      "description": "特殊鱼[1] 巨人鱼 / 吞噬前冲阶段占总时长的比例",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "SpecialFish[1]",
+      "value": 0.32
+    },
+    {
+      "name": "SpecialFish[1].FishVisuals.keepTextSizeDuringPunch",
+      "description": "特殊鱼[1] 巨人鱼 / 吞噬时保持文字大小",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "SpecialFish[1]",
+      "value": true
+    },
+    {
+      "name": "SpecialFish[2].FishCore.invisibilityOpacity",
+      "description": "特殊鱼[2] 鲨鱼 / 隐身时鱼的剩余不透明度，1完全不透明，默认0.75",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "SpecialFish[2]",
+      "value": 0.75
+    },
+    {
+      "name": "SpecialFish[2].FishVisuals.facesRightByDefault",
+      "description": "特殊鱼[2] 鲨鱼 / 模型在预制体初始姿态下是否头朝世界右侧",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "SpecialFish[2]",
+      "value": true
+    },
+    {
+      "name": "SpecialFish[2].FishVisuals.maxTiltAngle",
+      "description": "特殊鱼[2] 鲨鱼 / 上下游动时模型的最大倾斜角",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "SpecialFish[2]",
+      "value": 30.0
+    },
+    {
+      "name": "SpecialFish[2].FishVisuals.turnLerpSpeed",
+      "description": "特殊鱼[2] 鲨鱼 / 左右转身和平滑倾斜速度，越大越快",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "SpecialFish[2]",
+      "value": 8.0
+    },
+    {
+      "name": "SpecialFish[2].FishVisuals.mirrorLevelTextWithFish",
+      "description": "特殊鱼[2] 鲨鱼 / 文字的左右偏移是否随鱼朝向镜像",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "SpecialFish[2]",
+      "value": true
+    },
+    {
+      "name": "SpecialFish[2].FishVisuals.billboardLevelText",
+      "description": "特殊鱼[2] 鲨鱼 / 文字是否始终朝向主摄像机",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "SpecialFish[2]",
+      "value": true
+    },
+    {
+      "name": "SpecialFish[2].FishVisuals.textSurfaceOffset",
+      "description": "特殊鱼[2] 鲨鱼 / 文字与鱼模型表面沿相机方向的最小间距",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "SpecialFish[2]",
+      "value": 0.1
+    },
+    {
+      "name": "SpecialFish[2].FishVisuals.eatPunchDistance",
+      "description": "特殊鱼[2] 鲨鱼 / 吞噬时模型向前轻推的局部距离",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "SpecialFish[2]",
+      "value": 0.18
+    },
+    {
+      "name": "SpecialFish[2].FishVisuals.eatPunchScale",
+      "description": "特殊鱼[2] 鲨鱼 / 吞噬时模型放大比例",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "SpecialFish[2]",
+      "value": 0.1
+    },
+    {
+      "name": "SpecialFish[2].FishVisuals.eatPunchDuration",
+      "description": "特殊鱼[2] 鲨鱼 / 吞噬前冲和回弹总时长，秒",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "SpecialFish[2]",
+      "value": 0.28
+    },
+    {
+      "name": "SpecialFish[2].FishVisuals.eatPunchForwardPart",
+      "description": "特殊鱼[2] 鲨鱼 / 吞噬前冲阶段占总时长的比例",
+      "type": "Single",
+      "category": "外观/动画",
+      "target": "SpecialFish[2]",
+      "value": 0.32
+    },
+    {
+      "name": "SpecialFish[2].FishVisuals.keepTextSizeDuringPunch",
+      "description": "特殊鱼[2] 鲨鱼 / 吞噬时保持文字大小",
+      "type": "Boolean",
+      "category": "外观/动画",
+      "target": "SpecialFish[2]",
+      "value": true
+    },
+    {
+      "name": "Items[0].ItemBase.shieldDuration",
+      "description": "道具[0] 尖刺护盾道具 / 尖刺护盾的无敌和接触扣分持续时间，秒（下次拾取时采用）",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "Items[0]",
+      "value": 10.0
+    },
+    {
+      "name": "Items[0].ItemBase.vortexRadius",
+      "description": "道具[0] 尖刺护盾道具 / 未能取得鱼身体模型尺寸时，漩涡吸附半径使用的后备值（下次拾取时采用）",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "Items[0]",
+      "value": 2.0
+    },
+    {
+      "name": "Items[0].ItemBase.equippedVortexLocalScale",
+      "description": "道具[0] 尖刺护盾道具 / 漩涡道具装备到鱼身上时的局部缩放，默认(0.4,0.4,0.4)（下次拾取时采用）",
+      "type": "Vector3",
+      "category": "道具效果",
+      "target": "Items[0]",
+      "value": {
+        "x": 0.4,
+        "y": 0.4,
+        "z": 0.0
+      }
+    },
+    {
+      "name": "Items[0].ItemBase.vortexDuration",
+      "description": "道具[0] 尖刺护盾道具 / 漩涡道具存在和吸附鱼的时间，秒（下次拾取时采用）",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "Items[0]",
+      "value": 10.0
+    },
+    {
+      "name": "Items[0].ItemBase.huntingDuration",
+      "description": "道具[0] 尖刺护盾道具 / 猎食令可以吞噬低等级玩家的时间，秒（下次拾取时采用）",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "Items[0]",
+      "value": 10.0
+    },
+    {
+      "name": "Items[0].ItemBase.slowRadius",
+      "description": "道具[0] 尖刺护盾道具 / 时间缓速影响周围鱼群的范围半径，世界单位（下次拾取时采用）",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "Items[0]",
+      "value": 3.0
+    },
+    {
+      "name": "Items[0].ItemBase.slowDuration",
+      "description": "道具[0] 尖刺护盾道具 / 时间缓速的持续时间，秒；范围内其他鱼降低40%速度（下次拾取时采用）",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "Items[0]",
+      "value": 5.0
+    },
+    {
+      "name": "Items[0].ItemBase.invisibilityDuration",
+      "description": "道具[0] 尖刺护盾道具 / 隐身并无敌的持续时间，秒（下次拾取时采用）",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "Items[0]",
+      "value": 20.0
+    },
+    {
+      "name": "Items[1].ItemBase.shieldDuration",
+      "description": "道具[1] 猎食令道具 / 尖刺护盾的无敌和接触扣分持续时间，秒（下次拾取时采用）",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "Items[1]",
+      "value": 10.0
+    },
+    {
+      "name": "Items[1].ItemBase.vortexRadius",
+      "description": "道具[1] 猎食令道具 / 未能取得鱼身体模型尺寸时，漩涡吸附半径使用的后备值（下次拾取时采用）",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "Items[1]",
+      "value": 2.0
+    },
+    {
+      "name": "Items[1].ItemBase.equippedVortexLocalScale",
+      "description": "道具[1] 猎食令道具 / 漩涡道具装备到鱼身上时的局部缩放，默认(0.4,0.4,0.4)（下次拾取时采用）",
+      "type": "Vector3",
+      "category": "道具效果",
+      "target": "Items[1]",
+      "value": {
+        "x": 0.4,
+        "y": 0.4,
+        "z": 0.0
+      }
+    },
+    {
+      "name": "Items[1].ItemBase.vortexDuration",
+      "description": "道具[1] 猎食令道具 / 漩涡道具存在和吸附鱼的时间，秒（下次拾取时采用）",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "Items[1]",
+      "value": 10.0
+    },
+    {
+      "name": "Items[1].ItemBase.huntingDuration",
+      "description": "道具[1] 猎食令道具 / 猎食令可以吞噬低等级玩家的时间，秒（下次拾取时采用）",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "Items[1]",
+      "value": 10.0
+    },
+    {
+      "name": "Items[1].ItemBase.slowRadius",
+      "description": "道具[1] 猎食令道具 / 时间缓速影响周围鱼群的范围半径，世界单位（下次拾取时采用）",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "Items[1]",
+      "value": 3.0
+    },
+    {
+      "name": "Items[1].ItemBase.slowDuration",
+      "description": "道具[1] 猎食令道具 / 时间缓速的持续时间，秒；范围内其他鱼降低40%速度（下次拾取时采用）",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "Items[1]",
+      "value": 5.0
+    },
+    {
+      "name": "Items[1].ItemBase.invisibilityDuration",
+      "description": "道具[1] 猎食令道具 / 隐身并无敌的持续时间，秒（下次拾取时采用）",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "Items[1]",
+      "value": 20.0
+    },
+    {
+      "name": "Items[2].ItemBase.shieldDuration",
+      "description": "道具[2] 时间缓速道具 / 尖刺护盾的无敌和接触扣分持续时间，秒（下次拾取时采用）",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "Items[2]",
+      "value": 10.0
+    },
+    {
+      "name": "Items[2].ItemBase.vortexRadius",
+      "description": "道具[2] 时间缓速道具 / 未能取得鱼身体模型尺寸时，漩涡吸附半径使用的后备值（下次拾取时采用）",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "Items[2]",
+      "value": 2.0
+    },
+    {
+      "name": "Items[2].ItemBase.equippedVortexLocalScale",
+      "description": "道具[2] 时间缓速道具 / 漩涡道具装备到鱼身上时的局部缩放，默认(0.4,0.4,0.4)（下次拾取时采用）",
+      "type": "Vector3",
+      "category": "道具效果",
+      "target": "Items[2]",
+      "value": {
+        "x": 0.4,
+        "y": 0.4,
+        "z": 0.0
+      }
+    },
+    {
+      "name": "Items[2].ItemBase.vortexDuration",
+      "description": "道具[2] 时间缓速道具 / 漩涡道具存在和吸附鱼的时间，秒（下次拾取时采用）",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "Items[2]",
+      "value": 10.0
+    },
+    {
+      "name": "Items[2].ItemBase.huntingDuration",
+      "description": "道具[2] 时间缓速道具 / 猎食令可以吞噬低等级玩家的时间，秒（下次拾取时采用）",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "Items[2]",
+      "value": 10.0
+    },
+    {
+      "name": "Items[2].ItemBase.slowRadius",
+      "description": "道具[2] 时间缓速道具 / 时间缓速影响周围鱼群的范围半径，世界单位（下次拾取时采用）",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "Items[2]",
+      "value": 3.0
+    },
+    {
+      "name": "Items[2].ItemBase.slowDuration",
+      "description": "道具[2] 时间缓速道具 / 时间缓速的持续时间，秒；范围内其他鱼降低40%速度（下次拾取时采用）",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "Items[2]",
+      "value": 5.0
+    },
+    {
+      "name": "Items[2].ItemBase.invisibilityDuration",
+      "description": "道具[2] 时间缓速道具 / 隐身并无敌的持续时间，秒（下次拾取时采用）",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "Items[2]",
+      "value": 20.0
+    },
+    {
+      "name": "Items[3].ItemBase.shieldDuration",
+      "description": "道具[3] 隐身道具 / 尖刺护盾的无敌和接触扣分持续时间，秒（下次拾取时采用）",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "Items[3]",
+      "value": 10.0
+    },
+    {
+      "name": "Items[3].ItemBase.vortexRadius",
+      "description": "道具[3] 隐身道具 / 未能取得鱼身体模型尺寸时，漩涡吸附半径使用的后备值（下次拾取时采用）",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "Items[3]",
+      "value": 2.0
+    },
+    {
+      "name": "Items[3].ItemBase.equippedVortexLocalScale",
+      "description": "道具[3] 隐身道具 / 漩涡道具装备到鱼身上时的局部缩放，默认(0.4,0.4,0.4)（下次拾取时采用）",
+      "type": "Vector3",
+      "category": "道具效果",
+      "target": "Items[3]",
+      "value": {
+        "x": 0.4,
+        "y": 0.4,
+        "z": 0.0
+      }
+    },
+    {
+      "name": "Items[3].ItemBase.vortexDuration",
+      "description": "道具[3] 隐身道具 / 漩涡道具存在和吸附鱼的时间，秒（下次拾取时采用）",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "Items[3]",
+      "value": 10.0
+    },
+    {
+      "name": "Items[3].ItemBase.huntingDuration",
+      "description": "道具[3] 隐身道具 / 猎食令可以吞噬低等级玩家的时间，秒（下次拾取时采用）",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "Items[3]",
+      "value": 10.0
+    },
+    {
+      "name": "Items[3].ItemBase.slowRadius",
+      "description": "道具[3] 隐身道具 / 时间缓速影响周围鱼群的范围半径，世界单位（下次拾取时采用）",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "Items[3]",
+      "value": 3.0
+    },
+    {
+      "name": "Items[3].ItemBase.slowDuration",
+      "description": "道具[3] 隐身道具 / 时间缓速的持续时间，秒；范围内其他鱼降低40%速度（下次拾取时采用）",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "Items[3]",
+      "value": 5.0
+    },
+    {
+      "name": "Items[3].ItemBase.invisibilityDuration",
+      "description": "道具[3] 隐身道具 / 隐身并无敌的持续时间，秒（下次拾取时采用）",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "Items[3]",
+      "value": 20.0
+    },
+    {
+      "name": "Items[4].ItemBase.shieldDuration",
+      "description": "道具[4] 漩涡道具 / 尖刺护盾的无敌和接触扣分持续时间，秒（下次拾取时采用）",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "Items[4]",
+      "value": 10.0
+    },
+    {
+      "name": "Items[4].ItemBase.vortexRadius",
+      "description": "道具[4] 漩涡道具 / 未能取得鱼身体模型尺寸时，漩涡吸附半径使用的后备值（下次拾取时采用）",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "Items[4]",
+      "value": 2.0
+    },
+    {
+      "name": "Items[4].ItemBase.equippedVortexLocalScale",
+      "description": "道具[4] 漩涡道具 / 漩涡道具装备到鱼身上时的局部缩放，默认(0.4,0.4,0.4)（下次拾取时采用）",
+      "type": "Vector3",
+      "category": "道具效果",
+      "target": "Items[4]",
+      "value": {
+        "x": 0.4,
+        "y": 0.4,
+        "z": 0.0
+      }
+    },
+    {
+      "name": "Items[4].ItemBase.vortexDuration",
+      "description": "道具[4] 漩涡道具 / 漩涡道具存在和吸附鱼的时间，秒（下次拾取时采用）",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "Items[4]",
+      "value": 10.0
+    },
+    {
+      "name": "Items[4].ItemBase.huntingDuration",
+      "description": "道具[4] 漩涡道具 / 猎食令可以吞噬低等级玩家的时间，秒（下次拾取时采用）",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "Items[4]",
+      "value": 10.0
+    },
+    {
+      "name": "Items[4].ItemBase.slowRadius",
+      "description": "道具[4] 漩涡道具 / 时间缓速影响周围鱼群的范围半径，世界单位（下次拾取时采用）",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "Items[4]",
+      "value": 3.0
+    },
+    {
+      "name": "Items[4].ItemBase.slowDuration",
+      "description": "道具[4] 漩涡道具 / 时间缓速的持续时间，秒；范围内其他鱼降低40%速度（下次拾取时采用）",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "Items[4]",
+      "value": 5.0
+    },
+    {
+      "name": "Items[4].ItemBase.invisibilityDuration",
+      "description": "道具[4] 漩涡道具 / 隐身并无敌的持续时间，秒（下次拾取时采用）",
+      "type": "Single",
+      "category": "道具效果",
+      "target": "Items[4]",
+      "value": 20.0
     }
   ]
 }

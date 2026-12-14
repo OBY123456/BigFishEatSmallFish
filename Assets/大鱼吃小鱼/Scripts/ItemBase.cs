@@ -192,7 +192,7 @@ public class ItemBase : MonoBehaviour
                 break;
             case ItemType.SlowTime:
                 if (FishManager.Instance != null)
-                    FishManager.Instance.ApplySlowTime(fish, 0.6f, slowDuration, slowRadius);
+                    FishManager.Instance.ApplySlowTime(fish, FishManager.Instance.slowItemSpeedMultiplier, slowDuration, slowRadius);
                 FishManager.Instance.ShowFishItemEffect(fish, 2, slowDuration);
                 break;
             case ItemType.Invisibility:

@@ -18,7 +18,15 @@ public class FishCore : MonoBehaviour
     [Header("单条鱼的基础游动速度，世界单位/秒")]
     public float baseSpeed = 5f;
 
-    public static readonly int[] LevelThresholds = { 0, 10, 15, 25, 35, 45, 135, 175, 220 };
+    public static readonly int[] LevelThresholds = { 10, 45, 100, 175, 275, 400, 700, 1000 };
+
+    public static int GetRequiredExperience(int currentLevel)
+    {
+        if (currentLevel >= MaxLevel) return 0;
+        int index = Mathf.Clamp(currentLevel - 1, 0, LevelThresholds.Length - 1);
+        return Mathf.Max(1, LevelThresholds[index]);
+    }
+
     [Header("已累计获得的成长值")]
     public int currentGrowth = 0;
 
@@ -49,6 +57,7 @@ public class FishCore : MonoBehaviour
     private int shieldVersion;
     private bool generalInvulnerable;
     private float temporarySpeedBoost = 1f;
+    private bool hasLightningBuff;
     private float temporarySlowFactor = 1f;
     private float areaSlowFactor = 1f;
     private float areaSlowUntil;
@@ -124,8 +133,10 @@ public class FishCore : MonoBehaviour
     /// </summary>
     public void RefreshLevelSpeed()
     {
-        level = Mathf.Clamp(level, 1, MaxLevel);
         FishManager manager = FishManager.Instance;
+        // 普通NPC始终使用数组槽位对应的固定等级，玩家和特殊鱼沿用原等级规则。
+        int npcLevel = !isPlayer && specialFishType < 0 && manager != null ? manager.GetNpcLevelForSlot(npcPrefabSlot) : 0;
+        level = npcLevel > 0 ? npcLevel : Mathf.Clamp(level, 1, MaxLevel);
         if (manager != null) baseSpeed = Mathf.Max(0f, manager.globalBaseSpeed);
         float step = manager != null ? Mathf.Max(0f, manager.levelSpeedIncreasePerLevel) : 0.1f;
         currentSpeed = Mathf.Max(0f, baseSpeed) * (1f + Mathf.Max(0, Mathf.Clamp(level, 1, MaxLevel) - 1) * step);
@@ -135,7 +146,7 @@ public class FishCore : MonoBehaviour
     {
         if (isDead) return;
 
-        // 支持运行时调整 globalBaseSpeed、等级或每级增长比例。
+        // 实时更新移速参数；普通NPC等级由数组槽位固定。
         RefreshLevelSpeed();
 
         float eventSpeedMultiplier = !isPlayer && FishManager.Instance != null ? FishManager.Instance.NonPlayerEventSpeedMultiplier : 1f;
@@ -148,14 +159,15 @@ public class FishCore : MonoBehaviour
                 originalNpcAnimationSpeed = visuals.animator.speed;
                 hasCachedNpcAnimationSpeed = true;
             }
-            visuals.SetAnimationSpeed(originalNpcAnimationSpeed * eventSpeedMultiplier);
+            visuals.SetAnimationSpeed(originalNpcAnimationSpeed * eventSpeedMultiplier * (FishManager.Instance != null ? FishManager.Instance.npcAnimationMultiplier : 1f));
         }
 
         if (rb != null && TickVortexCapture()) return;
         if (rb != null && TickItemVortexPull()) return;
 
         float activeAreaSlow = Time.time < areaSlowUntil ? areaSlowFactor : 1f;
-        float finalSpeed = currentSpeed * speedMultiplier * temporarySpeedBoost * temporarySlowFactor * activeAreaSlow * (isBoosting ? boostMultiplier : 1f) * eventSpeedMultiplier;
+        float activeSpeedBoost = hasLightningBuff && FishManager.Instance != null ? FishManager.Instance.lightningBuffSpeedMultiplier : temporarySpeedBoost;
+        float finalSpeed = currentSpeed * speedMultiplier * activeSpeedBoost * temporarySlowFactor * activeAreaSlow * (isBoosting ? boostMultiplier : 1f) * eventSpeedMultiplier;
 
         // 防崩处理：如果组件或刚体丢失，直接跳过
         if (movementComponent != null && movementComponent.IsActive && rb != null)
@@ -189,6 +201,7 @@ public class FishCore : MonoBehaviour
         isShielded = false;
         canEatHigher = false;
         temporarySpeedBoost = 1f;
+        hasLightningBuff = false;
         temporarySlowFactor = 1f;
         areaSlowFactor = 1f;
         areaSlowUntil = 0f;
@@ -373,7 +386,7 @@ public class FishCore : MonoBehaviour
             if (isShielded && shieldHitPlayers.Add(otherFish.GetInstanceID()))
             {
                 if (otherFish.level < MaxLevel)
-                    otherFish.score = Mathf.Max(0, otherFish.score - 20);
+                    otherFish.score = Mathf.Max(0, otherFish.score - FishManager.Instance.shieldExperiencePenalty);
                 else otherFish.score = 0;
                 otherFish.UpdateVisuals();
             }
@@ -401,7 +414,7 @@ public class FishCore : MonoBehaviour
 
     private void EatFish(FishCore target)
     {
-        if (target == null || target.isDead || IsVortexEatingBlocked() || target.IsVortexEatingBlocked()) return;
+        if (!isPlayer || target == null || target.isDead || IsVortexEatingBlocked() || target.IsVortexEatingBlocked()) return;
 
         // 在猎物被 LeanPool 回收之前保存世界位置，立即让鱼头朝向猎物，再播放吃鱼动画。
         lastEatTargetWorldPosition = target.transform.position;
@@ -410,8 +423,9 @@ public class FishCore : MonoBehaviour
 
         // score 直接作为当前经验值；升级后清零，不保留溢出经验。
         float multiplier = FishManager.Instance != null ? FishManager.Instance.NpcScoreMultiplier : 1f;
-        if (target.isPlayer && canEatHigher) multiplier *= 1.5f;
-        score += Mathf.RoundToInt(10f * multiplier);
+        if (target.isPlayer && canEatHigher) multiplier *= FishManager.Instance != null ? FishManager.Instance.huntingExperienceMultiplier : 1.5f;
+        int experience = FishManager.Instance != null ? FishManager.Instance.eatFishExperience : 10;
+        score += Mathf.RoundToInt(experience * multiplier);
 
         ApplySpecialFishBonus(target);
         target.Die();
@@ -427,7 +441,9 @@ public class FishCore : MonoBehaviour
         if (target.specialFishType == FishManager.LightningFishType)
         {
             float duration = FishManager.Instance != null ? FishManager.Instance.lightningBuffDuration : 10f;
-            ApplySpeedMultiplier(2.5f, duration);
+            float multiplier = FishManager.Instance != null ? FishManager.Instance.lightningBuffSpeedMultiplier : 1.3f;
+            ApplySpeedMultiplier(multiplier, duration);
+            hasLightningBuff = true;
         }
         else if (target.specialFishType == FishManager.GiantFishType)
         {
@@ -438,14 +454,16 @@ public class FishCore : MonoBehaviour
 
     private System.Collections.IEnumerator TemporaryLevelBoost(float duration)
     {
-        if (level >= MaxLevel) yield break;
-        level++;
+        if (!isPlayer || level >= MaxLevel) yield break;
+        int bonus = Mathf.Clamp(FishManager.Instance != null ? FishManager.Instance.giantBonusLevels : 1, 0, MaxLevel - level);
+        if (bonus == 0) yield break;
+        level += bonus;
         RefreshLevelSpeed();
         // 临时等级变化只更新当前鱼的文本；永久升级时才通过经验系统替换完整预制体。
         UpdateVisuals();
         if (isPlayer) PlayUpgradeEffect();
         yield return new WaitForSeconds(duration);
-        level = Mathf.Max(1, level - 1);
+        level = Mathf.Max(1, level - bonus);
         RefreshLevelSpeed();
         // 临时等级变化只更新当前鱼的文本；永久升级时才通过经验系统替换完整预制体。
         // 临时等级结束后再按真实累计成长值检查永久升级，避免吞噬成长被漏算。
@@ -497,6 +515,7 @@ public class FishCore : MonoBehaviour
 
     private bool CheckLevelUp()
     {
+        if (!isPlayer) return false;
         // 9级封顶：经验不再累计，头顶只显示玩家名字和等级。
         if (level >= MaxLevel)
         {
@@ -506,8 +525,7 @@ public class FishCore : MonoBehaviour
             return false;
         }
 
-        int thresholdIndex = Mathf.Clamp(level, 0, LevelThresholds.Length - 1);
-        int requiredExperience = Mathf.Max(1, LevelThresholds[thresholdIndex]);
+        int requiredExperience = GetRequiredExperience(level);
         if (score < requiredExperience) return false;
 
         int oldLevel = level;
@@ -610,7 +628,18 @@ public class FishCore : MonoBehaviour
     public void SetBoosting(bool boosting)
     {
         isBoosting = boosting;
-        if (visuals != null) visuals.SetAnimationSpeed(isBoosting ? 1.5f : 1f);
+        FishManager manager = FishManager.Instance;
+        float normalSpeed = manager != null ? manager.playerAnimationSpeed : 1f;
+        float boostSpeed = manager != null ? manager.playerBoostAnimationMultiplier : 1.5f;
+        if (visuals != null) visuals.SetAnimationSpeed(normalSpeed * (isBoosting ? boostSpeed : 1f));
+    }
+
+    public void RefreshRuntimePresentation()
+    {
+        RefreshLevelSpeed();
+        if (isPlayer) SetBoosting(isBoosting);
+        if (isInvisible && visuals != null) visuals.SetBodyOpacity(invisibilityOpacity);
+        UpdateVisuals();
     }
 
     private int invincibleVersion;
@@ -682,6 +711,7 @@ public class FishCore : MonoBehaviour
         else
         {
             buffVersion++;
+            hasLightningBuff = false;
             temporarySpeedBoost = safeMultiplier;
             StartCoroutine(SpeedRoutine(Mathf.Max(0f, duration), buffVersion, false));
         }
@@ -694,7 +724,11 @@ public class FishCore : MonoBehaviour
         {
             if (version == slowVersion) temporarySlowFactor = 1f;
         }
-        else if (version == buffVersion) temporarySpeedBoost = 1f;
+        else if (version == buffVersion)
+        {
+            temporarySpeedBoost = 1f;
+            hasLightningBuff = false;
+        }
     }
 
     public void ApplyInvisibility(float duration)
