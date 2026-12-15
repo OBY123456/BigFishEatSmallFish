@@ -6,15 +6,15 @@ public class AIChaseMovement : MonoBehaviour, IMovement
 {
     public bool IsActive { get; set; } = true;
     [Header("距离玩家小于此值时停止，避免抖动")]
-    public float stopDistance = 0.15f;
+    [Min(0f)] public float stopDistance = 0.15f;
     [Header("找不到目标时的搜索间隔，秒")]
-    public float searchInterval = 0.5f;
+    [Min(0.2f)] public float searchInterval = 0.5f;
     [Header("鲨鱼在场追逐总时长，秒")]
-    public float chaseDuration = 60f;
+    [Min(1f)] public float chaseDuration = 60f;
     [Header("离场速度倍率")]
-    public float exitSpeedMultiplier = 1.3f;
+    [Min(1f)] public float exitSpeedMultiplier = 1.3f;
     [Header("左右边界外额外游出的距离")]
-    public float exitMargin = 1f;
+    [Min(0f)] public float exitMargin = 1f;
 
     private readonly List<FishCore> candidates = new List<FishCore>();
     private FishCore targetCore;
@@ -48,6 +48,12 @@ public class AIChaseMovement : MonoBehaviour, IMovement
         moveDirection = Vector2.right;
         exiting = false;
         exitDirection = Vector2.right;
+    }
+
+    public void OnSpawnConfigured()
+    {
+        // 对象池OnEnable先于运行时预制体参数应用，应用后再确定本次追逐的截止时间。
+        chaseEndTime = Time.time + Mathf.Max(1f, chaseDuration);
     }
 
     public void Tick(Rigidbody rb, float currentSpeed)

@@ -5,6 +5,8 @@ using Newtonsoft.Json.Linq;
 using System.Collections.Generic;
 using UnityEngine.Serialization;
 
+// 先更新共同路径，再让各条鱼读取同一物理帧的目标点。
+[DefaultExecutionOrder(-100)]
 public class FishManager : MonoBehaviour
 {
     public static FishManager Instance;
@@ -15,10 +17,104 @@ public class FishManager : MonoBehaviour
     public const int NpcPrefabCount = 12;
     private const int MinNpcSchoolSize = 5;
     private const int MaxNpcSchoolSize = 8;
-    private const int NpcSchoolPrefabSlot = 0;
-    private const int NpcSpawnAttempts = 96;
+    private const int NpcSchoolPrefabSlot = 1;
     internal const float DefaultNpcTurnSpeed = 55f;
     private static readonly int[] NpcLevelByPrefabSlot = { 1, 2, 2, 2, 3, 3, 4, 5, 6, 7, 8, 9 };
+
+    [Header("9次升级所需经验；下标0对应1升2，下标8对应9升10；10级封顶")]
+    [Min(1)] public int[] levelThresholds = { 10, 45, 100, 175, 275, 400, 700, 1000, 1400 };
+    [Header("吃掉一条鱼的基础经验，事件和猎食令倍率在此基础上相乘")]
+    [Min(0)] public int eatFishExperience = 10;
+    [Header("猎食令吞噬其他玩家时的额外经验倍率")]
+    [Min(0f)] public float huntingExperienceMultiplier = 1.5f;
+    [Header("尖刺护盾每次接触其他玩家扣除的经验")]
+    [Min(0)] public int shieldExperiencePenalty = 20;
+    [Header("吃到闪电鱼后的玩家加速倍率，1为不加速，可实时调整正在生效的闪电加速")]
+    [Range(1f, 5f)] public float lightningBuffSpeedMultiplier = 1.6f;
+    [Header("闪电鱼自身巡游速度倍率")]
+    [Min(0f)] public float lightningFishSpeedMultiplier = 1.5f;
+    [Header("巨人鱼临时增加的等级数，下次吃到时生效")]
+    [Range(0, 8)] public int giantBonusLevels = 1;
+    [Header("巨人鱼生成后的存在时间，秒；新生成时生效")]
+    [Min(0.1f)] public float giantFishLifetime = 10f;
+    [Header("闪电鱼和巨人鱼的最低随机等级")]
+    [Range(1, 9)] public int specialFishLevelMin = 3;
+    [Header("闪电鱼和巨人鱼的最高随机等级")]
+    [Range(1, 9)] public int specialFishLevelMax = 6;
+    [Header("玩家死亡后等待复活的时间，秒；下次死亡时生效")]
+    [Min(0f)] public float playerRespawnDelay = 3f;
+    [Header("玩家正常游泳动画速度")]
+    [Min(0f)] public float playerAnimationSpeed = 1f;
+    [Header("玩家主动加速时的游泳动画速度倍率")]
+    [Min(0f)] public float playerBoostAnimationMultiplier = 1.5f;
+    [Header("普通NPC和特殊鱼的游泳动画速度倍率，叠加各自原动画速度与事件倍率")]
+    [Min(0f)] public float npcAnimationMultiplier = 1f;
+    [Header("缓速道具影响其他鱼时保留的速度比例，0.6代表保留60%速度")]
+    [Range(0f, 1f)] public float slowItemSpeedMultiplier = 0.6f;
+    [Header("装备漩涡的作用半径相对于玩家鱼身最大直径的倍率")]
+    [Min(0f)] public float itemVortexBodyRadiusMultiplier = 1.5f;
+    [Header("场景漩涡每次随机转向的最大角度")]
+    [Range(0f, 180f)] public float vortexTurnAngle = 85f;
+    [Header("普通NPC出生位置的随机尝试次数")]
+    [Range(1, 512)] public int npcSpawnAttempts = 96;
+    [Header("鱼群追位强度，越大越快回到队形")]
+    [Range(0.1f, 10f)] public float npcSchoolFollowStrength = 4f;
+    [Header("鱼群加减速强度，越大越快跟上共同路径")]
+    [Range(0.1f, 12f)] public float npcSchoolAcceleration = 6f;
+    [Header("NPC独立游动时的加减速强度")]
+    [Range(0.1f, 12f)] public float npcRouteAcceleration = 4f;
+    [Header("NPC游动的最大升降坡度，0.3约为17度")]
+    [Range(0.01f, 1f)] public float npcMaxSwimSlope = 0.3f;
+    [Header("NPC随机路线左右两端保留的区域比例")]
+    [Range(0f, 0.45f)] public float npcRouteSideMarginRatio = 0.12f;
+    [Header("NPC随机路线的最短横向行程占活动区域宽度的比例")]
+    [Range(0.01f, 1f)] public float npcRouteMinDistanceRatio = 0.16f;
+    [Header("NPC随机路线的最长横向行程占活动区域宽度的比例")]
+    [Range(0.01f, 1f)] public float npcRouteMaxDistanceRatio = 0.47f;
+    [Header("NPC随机路线的优先横向行程相对于活动区域高度的倍率")]
+    [Min(0f)] public float npcRoutePreferredSpanRatio = 0.65f;
+    [Header("NPC游动路线距离上下边界保留的区域比例")]
+    [Range(0f, 0.45f)] public float npcRouteVerticalMarginRatio = 0.14f;
+    [Header("NPC随机路线的最大高度变化占活动区域高度的比例")]
+    [Range(0f, 1f)] public float npcRouteMaxDepthRatio = 0.33f;
+    [Header("NPC随机路线的最小高度变化相对于允许高度变化的比例")]
+    [Range(0f, 1f)] public float npcRouteMinDepthRatio = 0.72f;
+    [Header("巡游路线两端的最大高度差占活动区域高度的比例")]
+    [Range(0f, 1f)] public float npcPatrolMaxRiseRatio = 0.32f;
+    [Header("巡游路线端点高度变化可用的坡度预算比例")]
+    [Range(0f, 1f)] public float npcPatrolSlopeBudget = 0.46f;
+    [Header("巡游弧线最大弯曲幅度占活动区域高度的比例")]
+    [Range(0f, 1f)] public float npcPatrolBendRatio = 0.18f;
+    [Header("巡游弧线实际弯曲幅度的最小随机倍率")]
+    [Range(0f, 1f)] public float npcPatrolBendMin = 0.45f;
+    [Header("巡游弧线实际弯曲幅度的最大随机倍率")]
+    [Range(0f, 1f)] public float npcPatrolBendMax = 0.95f;
+    [Header("NPC被移动组件吸向漩涡时的速度倍率")]
+    [Min(0f)] public float npcVortexSwimMultiplier = 1.8f;
+    [Header("鱼群间随机速度差异的最小倍率；重新组群时生效")]
+    [Range(0.2f, 1.5f)] public float npcSchoolSpeedFactorMin = 0.85f;
+    [Header("鱼群间随机速度差异的最大倍率；重新组群时生效")]
+    [Range(0.2f, 1.5f)] public float npcSchoolSpeedFactorMax = 1.1f;
+    [Header("鱼群队形的随机倾斜幅度；重新组群时生效")]
+    [Range(0f, 0.3f)] public float npcSchoolShear = 0.12f;
+    [Header("鱼群队形的随机错位幅度；重新组群时生效")]
+    [Range(0f, 0.15f)] public float npcSchoolJitter = 0.04f;
+    [Header("鱼被吞噬时的特效存在时间，秒；新特效生效")]
+    [Min(0f)] public float eatenEffectDuration = 1.5f;
+    [Header("疯狂海域是否启用间歇黑暗")]
+    public bool darknessEnabled = true;
+    [Header("黑暗遮罩颜色；最终透明度为此颜色A乘以黑暗不透明度")]
+    public Color darknessColor = Color.black;
+    [Header("疯狂海域开始后，首次黑暗出现的最短等待时间，秒")]
+    [Min(0f)] public float darknessFirstDelayMin = 0.5f;
+    [Header("疯狂海域开始后，首次黑暗出现的最长等待时间，秒")]
+    [Min(0f)] public float darknessFirstDelayMax = 2f;
+    [Header("黑暗遮罩相对于活动区域的覆盖倍率")]
+    [Min(1f)] public float darknessCoverage = 1.15f;
+    [Header("黑暗遮罩在实体根节点下的局部Z坐标")]
+    public float darknessLocalZ = -12f;
+    [Header("黑暗遮罩的渲染排序")]
+    [Range(-32768, 32767)] public int darknessSortingOrder = 32000;
 
     [Header("所有鱼的1级基础游动速度，其他等级在此速度上按比例递增")]
     public float globalBaseSpeed = 1f;
@@ -54,7 +150,7 @@ public class FishManager : MonoBehaviour
     public int initialNpcCount = 35;
     [Header("每位新玩家进场时额外生成的可吃普通NPC数量")]
     [Min(0)] public int npcJoinPreyCount = 6;
-    // 兼容旧场景和外部脚本引用，新补鱼规则按可吃等级计算。
+    // 兼容旧场景和外部脚本引用；补鱼优先保留鱼种，其次兼顾玩家可吃等级和平均等级。
     [HideInInspector] public float npcNearbyLevelSpread = 1.6f;
     [HideInInspector] public float npcDiversityWeight = 0.15f;
     [HideInInspector] public float npcMaxSpeciesShare = 0.2f;
@@ -67,7 +163,7 @@ public class FishManager : MonoBehaviour
     [Range(0f, 0.1f)] public float specialFishChancePerPlayer = 0.006f;
     [Header("玩家平均等级每提高一级，额外允许存在的特殊鱼数量")]
     [Min(0f)] public float specialExtraPerAverageLevel = 0.4f;
-    [Header("闪电鱼被吃后给玩家的2.5倍加速持续时间，秒")]
+    [Header("吃到闪电鱼后加速的持续时间，秒；下次吃到时生效")]
     [Min(0f)] public float lightningBuffDuration = 10f;
     [Header("巨人鱼被吃后玩家临时提升一级持续时间，秒")]
     [Min(0f)] public float giantBonusDuration = 10f;
@@ -108,7 +204,7 @@ public class FishManager : MonoBehaviour
     [HideInInspector] public float npcHorizontalChance = 0.85f;
     [Header("普通NPC最大转向速度，度每秒")]
     [Min(1f)] public float npcTurnSpeed = DefaultNpcTurnSpeed;
-    [Header("NPCFish 下标0的鱼群组数，0关闭，建议2至3组")]
+    [Header("NPCFish 下标1的鱼群组数，0关闭，建议2至3组")]
     [Range(0, 3)] public int npcSchoolCount = 3;
     [Header("每群基准条数；每群目标最少5条、最多8条")]
     [Range(MinNpcSchoolSize, MaxNpcSchoolSize)] public int npcSchoolSize = MinNpcSchoolSize;
@@ -285,6 +381,7 @@ public class FishManager : MonoBehaviour
     private bool localKeyboardRespawnPending;
 
     private bool initialItemsSeeded;
+    private FishManagerRuntimeConfig runtimeConfig;
     private float nextNpcPopulationCheck;
     private bool npcPreyRefreshPending;
     private float nextItemSpawnTime;
@@ -334,14 +431,21 @@ public class FishManager : MonoBehaviour
         public Vector2[] offsets;
         public Vector2[] bodyHalfSizes;
         public Vector2[] bodyCenters;
+        public NpcSchoolBodyState[] bodyMetrics;
         public Vector2 spacingUnit;
         public Rect travelArea;
         public float speedFactor;
         public Vector2 center;
         public readonly AIWanderMovement.WanderRoute route = new AIWanderMovement.WanderRoute();
-        public float phase;
-        public float swayAngle;
         public FishCore[] members;
+    }
+
+    private struct NpcSchoolBodyState
+    {
+        public FishCore fish;
+        public Vector2 halfSize;
+        public Vector2 center;
+        public Vector2 scale;
     }
 
     private readonly List<FishItemEffectState> activeFishItemEffects = new List<FishItemEffectState>();
@@ -394,6 +498,7 @@ public class FishManager : MonoBehaviour
 
     private void OnValidate()
     {
+        NormalizeLevelThresholds(false);
         NormalizeLegacyItemSlots();
         NormalizeSpecialFishSlots();
         NormalizeFishPrefabSlots();
@@ -449,7 +554,7 @@ public class FishManager : MonoBehaviour
 
     public int GetNpcLevelForSlot(int slot)
     {
-        return NpcLevelByPrefabSlot[Mathf.Clamp(slot, 0, NpcLevelByPrefabSlot.Length - 1)];
+        return slot >= 0 && slot < NpcLevelByPrefabSlot.Length ? NpcLevelByPrefabSlot[slot] : 0;
     }
 
     private void NormalizeSpecialFishSlots()
@@ -501,7 +606,8 @@ public class FishManager : MonoBehaviour
         }
 
         if (mainCamera == null) mainCamera = Camera.main;
-        FishManagerRuntimeConfig runtimeConfig = GetComponent<FishManagerRuntimeConfig>();
+        NormalizeLevelThresholds();
+        runtimeConfig = GetComponent<FishManagerRuntimeConfig>();
         if (runtimeConfig == null) runtimeConfig = gameObject.AddComponent<FishManagerRuntimeConfig>();
         runtimeConfig.Initialize(this);
         CalculateScreenBounds();
@@ -678,8 +784,9 @@ public class FishManager : MonoBehaviour
 
     private int GetDefaultSpecialFishLevel()
     {
-        // 闪电鱼和巨人鱼均按策划随机3～6级。
-        return Random.Range(3, 7);
+        int minimum = Mathf.Clamp(Mathf.Min(specialFishLevelMin, specialFishLevelMax), 1, FishCore.MaxLevel);
+        int maximum = Mathf.Clamp(Mathf.Max(specialFishLevelMin, specialFishLevelMax), minimum, FishCore.MaxLevel);
+        return Random.Range(minimum, maximum + 1);
     }
 
     private int CountActiveSpecialFish()
@@ -840,18 +947,18 @@ public class FishManager : MonoBehaviour
         }
     }
 
-    private static Vector2[] CreateSchoolDirections(int size)
+    private Vector2[] CreateSchoolDirections(int size)
     {
         // 从中央鱼向外排位。两侧有前后错位，各群会随机镜像并轻微倾斜。
         Vector2[] pattern = { Vector2.zero, new Vector2(1f, 0.14f), new Vector2(-0.91f, -0.32f), new Vector2(0.36f, 1f), new Vector2(0.44f, -1f), new Vector2(-0.66f, 0.87f), new Vector2(-0.57f, -1f), new Vector2(0.92f, 0.78f) };
         Vector2[] directions = new Vector2[size];
         float mirrorX = Random.value < 0.5f ? -1f : 1f;
         float mirrorY = Random.value < 0.5f ? -1f : 1f;
-        float shear = Random.Range(-0.12f, 0.12f);
+        float shear = Random.Range(-npcSchoolShear, npcSchoolShear);
         for (int i = 1; i < size; i++)
         {
             Vector2 point = pattern[i];
-            directions[i] = new Vector2(point.x * mirrorX + Random.Range(-0.04f, 0.04f), point.y * mirrorY + point.x * shear + Random.Range(-0.04f, 0.04f));
+            directions[i] = new Vector2(point.x * mirrorX + Random.Range(-npcSchoolJitter, npcSchoolJitter), point.y * mirrorY + point.x * shear + Random.Range(-npcSchoolJitter, npcSchoolJitter));
         }
         return directions;
     }
@@ -876,6 +983,24 @@ public class FishManager : MonoBehaviour
         return bounds.extents;
     }
 
+    private static Vector2 GetSchoolBodyHalfSize(NpcSchoolState school, int slot, FishCore fish, out Vector2 center)
+    {
+        Vector3 worldScale = fish.transform.lossyScale;
+        Vector2 scale = new Vector2(Mathf.Abs(worldScale.x), Mathf.Abs(worldScale.y));
+        NpcSchoolBodyState body = school.bodyMetrics[slot];
+        if (body.fish != fish || body.scale.x <= 0.0001f || body.scale.y <= 0.0001f)
+        {
+            // 每个成员只取一次鱼身参考尺寸，避免把摆尾和转身造成的包围盒变化反馈给队形。
+            body.fish = fish;
+            body.halfSize = GetFishBodyHalfSize(fish, out body.center);
+            body.scale = scale;
+            school.bodyMetrics[slot] = body;
+        }
+        Vector2 ratio = new Vector2(body.scale.x > 0.0001f ? scale.x / body.scale.x : 0f, body.scale.y > 0.0001f ? scale.y / body.scale.y : 0f);
+        center = Vector2.Scale(body.center, ratio);
+        return Vector2.Scale(body.halfSize, ratio);
+    }
+
     private void UpdateSchoolLayout(NpcSchoolState school)
     {
         Vector2 averageHalfSize = Vector2.zero;
@@ -884,7 +1009,7 @@ public class FishManager : MonoBehaviour
         {
             FishCore fish = school.members[i];
             if (fish == null || fish.isDead || !fish.gameObject.activeInHierarchy) continue;
-            school.bodyHalfSizes[i] = GetFishBodyHalfSize(fish, out school.bodyCenters[i]);
+            school.bodyHalfSizes[i] = GetSchoolBodyHalfSize(school, i, fish, out school.bodyCenters[i]);
             averageHalfSize += school.bodyHalfSizes[i];
             liveCount++;
         }
@@ -943,8 +1068,6 @@ public class FishManager : MonoBehaviour
         for (int i = 1; i < school.offsets.Length; i++)
         {
             Vector2 hint = school.directions[i];
-            float wave = school.swayAngle + school.phase - hint.x * 1.6f;
-            hint.y += Mathf.Sin(wave) * 0.055f;
             Vector2 ray = Vector2.Scale(hint, school.spacingUnit).normalized;
             float distance = 0f;
             for (int j = 0; j < i; j++)
@@ -1043,7 +1166,6 @@ public class FishManager : MonoBehaviour
         }
         cachedNpcSchoolSettingsHash = settingsHash;
         if (!CanCreateNpcSchool()) return;
-        int schoolLevel = GetNpcLevelForSlot(NpcSchoolPrefabSlot);
         int groups = Mathf.Clamp(npcSchoolCount, 0, 3);
         int variation = Mathf.Clamp(npcSchoolSizeVariation, 0, 3);
         int baseSize = Mathf.Clamp(npcSchoolSize, MinNpcSchoolSize, MaxNpcSchoolSize);
@@ -1066,8 +1188,8 @@ public class FishManager : MonoBehaviour
             school.offsets = new Vector2[size];
             school.bodyHalfSizes = new Vector2[size];
             school.bodyCenters = new Vector2[size];
-            school.phase = Random.Range(0f, Mathf.PI * 2f);
-            school.speedFactor = Random.Range(0.85f, 1.1f);
+            school.bodyMetrics = new NpcSchoolBodyState[size];
+            school.speedFactor = Random.Range(Mathf.Min(npcSchoolSpeedFactorMin, npcSchoolSpeedFactorMax), Mathf.Max(npcSchoolSpeedFactorMin, npcSchoolSpeedFactorMax));
             UpdateSchoolLayout(school);
             Rect area = school.travelArea;
             float spawnFraction = (group + Random.Range(0.2f, 0.8f)) / groups;
@@ -1083,7 +1205,7 @@ public class FishManager : MonoBehaviour
             {
                 if (school.members[i] != null) continue;
                 Vector2 position = ClampPosition(school.center + school.offsets[i]);
-                school.members[i] = SpawnFish(NPCFish[NpcSchoolPrefabSlot], position, schoolLevel, false);
+                school.members[i] = SpawnNpcFish(NpcSchoolPrefabSlot, position);
                 FishCore fish = school.members[i];
                 if (fish == null) continue;
                 AIWanderMovement wander = fish.GetComponent<AIWanderMovement>();
@@ -1180,7 +1302,6 @@ public class FishManager : MonoBehaviour
             NpcSchoolState school = npcSchools[i];
             int level = GetNpcLevelForSlot(NpcSchoolPrefabSlot);
             float speed = Mathf.Max(0f, globalBaseSpeed) * (1f + (level - 1) * Mathf.Max(0f, levelSpeedIncreasePerLevel)) * Mathf.Clamp(npcSchoolSpeedMultiplier, 0.2f, 0.8f) * school.speedFactor * NonPlayerEventSpeedMultiplier;
-            if (speed > 0f) school.swayAngle = Mathf.Repeat(school.swayAngle + Time.fixedDeltaTime * 1.15f, Mathf.PI * 2f);
             UpdateSchoolLayout(school);
             school.center = school.route.Step(school.center, school.travelArea, speed, npcTurnSpeed, Time.fixedDeltaTime);
         }
@@ -1211,6 +1332,8 @@ public class FishManager : MonoBehaviour
     private bool IsNpcSlotAvailable(int slot)
     {
         if (NPCFish == null || slot < 0 || slot >= NPCFish.Length) return false;
+        int level = GetNpcLevelForSlot(slot);
+        if (level < 1 || level > FishCore.MaxLevel) return false;
         GameObject prefab = NPCFish[slot];
         if (prefab == null || prefab.GetComponent<FishCore>() == null) return false;
         if (SpecialFish != null && System.Array.IndexOf(SpecialFish, prefab) >= 0) return false;
@@ -1225,21 +1348,85 @@ public class FishManager : MonoBehaviour
         return available;
     }
 
-    private FishCore TrySpawnNpcInLevelRange(int minLevel, int maxLevel, bool[] available)
+    private int GetNpcSlotForLevel(int level)
+    {
+        if (NPCFish == null || NPCFish.Length == 0) return -1;
+        int firstSlot = Random.Range(0, NPCFish.Length);
+        for (int index = 0; index < NPCFish.Length; index++)
+        {
+            int slot = (firstSlot + index) % NPCFish.Length;
+            if (IsNpcSlotAvailable(slot) && GetNpcLevelForSlot(slot) == level) return slot;
+        }
+        return -1;
+    }
+
+    private FishCore SpawnNpcFish(int slot, Vector2 position)
+    {
+        if (!IsNpcSlotAvailable(slot)) return null;
+        return SpawnFish(NPCFish[slot], position, GetNpcLevelForSlot(slot), false);
+    }
+
+    private void CountNpcPopulation(out int[] fishByLevel, out int[] fishBySlot)
+    {
+        fishByLevel = new int[FishCore.MaxLevel + 1];
+        fishBySlot = new int[NPCFish != null ? NPCFish.Length : 0];
+        for (int i = 0; i < activeNpcFish.Count; i++)
+        {
+            FishCore fish = activeNpcFish[i];
+            if (fish == null || !fish.gameObject.activeInHierarchy || fish.isDead || fish.isPlayer || fish.specialFishType >= 0) continue;
+            int slot = fish.npcPrefabSlot;
+            int level = GetNpcLevelForSlot(slot);
+            fishByLevel[level > 0 ? level : Mathf.Clamp(fish.level, 1, FishCore.MaxLevel)]++;
+            if (slot >= 0 && slot < fishBySlot.Length) fishBySlot[slot]++;
+        }
+    }
+
+    private FishCore TrySpawnNpcSlot(int slot, bool[] available, int[] fishByLevel, int[] fishBySlot)
+    {
+        if (slot < 0 || slot >= available.Length || !available[slot]) return null;
+        FishCore fish = SpawnNpcFish(slot, GetRandomPosition());
+        if (fish == null)
+        {
+            // 本轮跳过找不到空位的模型，等下次补鱼再试。
+            available[slot] = false;
+            return null;
+        }
+        fishByLevel[GetNpcLevelForSlot(slot)]++;
+        fishBySlot[slot]++;
+        return fish;
+    }
+
+    private FishCore TrySpawnNpcInLevelRange(int minLevel, int maxLevel, bool[] available, int[] fishByLevel, int[] fishBySlot, float targetAverage)
     {
         if (available.Length == 0) return null;
-        int firstSlot = Random.Range(0, available.Length);
-        for (int level = maxLevel; level >= minLevel; level--)
+        int population = 0;
+        float levelSum = 0f;
+        for (int level = 1; level < fishByLevel.Length; level++)
         {
+            population += fishByLevel[level];
+            levelSum += (float)level * fishByLevel[level];
+        }
+        int firstSlot = Random.Range(0, available.Length);
+        for (int attempt = 0; attempt < available.Length; attempt++)
+        {
+            int bestSlot = -1;
+            int fewestFish = int.MaxValue;
+            float bestAverageError = float.PositiveInfinity;
             for (int index = 0; index < available.Length; index++)
             {
                 int slot = (firstSlot + index) % available.Length;
-                if (!available[slot] || GetNpcLevelForSlot(slot) != level) continue;
-                FishCore fish = SpawnFish(NPCFish[slot], GetRandomPosition(), level, false);
-                if (fish != null) return fish;
-                // 本轮跳过找不到空位的模型，等下次补鱼再试。
-                available[slot] = false;
+                int level = GetNpcLevelForSlot(slot);
+                if (!available[slot] || level < minLevel || level > maxLevel || fishBySlot[slot] > fewestFish) continue;
+                float averageError = Mathf.Abs((levelSum + level) / (population + 1f) - targetAverage);
+                if (fishBySlot[slot] == fewestFish && averageError >= bestAverageError) continue;
+                // 鱼种数量优先：只有数量相同时，才选择更接近玩家平均等级的固定等级鱼种。
+                bestSlot = slot;
+                fewestFish = fishBySlot[slot];
+                bestAverageError = averageError;
             }
+            if (bestSlot < 0) return null;
+            FishCore fish = TrySpawnNpcSlot(bestSlot, available, fishByLevel, fishBySlot);
+            if (fish != null) return fish;
         }
         return null;
     }
@@ -1248,9 +1435,11 @@ public class FishManager : MonoBehaviour
     {
         if (player == null || npcJoinPreyCount <= 0) return;
         bool[] available = GetAvailableNpcSlots();
+        CountNpcPopulation(out int[] fishByLevel, out int[] fishBySlot);
+        float targetAverage = GetAveragePlayerLevel();
         for (int i = 0; i < npcJoinPreyCount; i++)
         {
-            if (TrySpawnNpcInLevelRange(1, player.level, available) == null) break;
+            if (TrySpawnNpcInLevelRange(1, player.level, available, fishByLevel, fishBySlot, targetAverage) == null) break;
         }
     }
 
@@ -1267,22 +1456,19 @@ public class FishManager : MonoBehaviour
         EnsureNpcSchools();
         npcSwimModesDirty = true;
 
-        int[] fishByLevel = new int[FishCore.MaxLevel + 1];
-        for (int i = 0; i < activeNpcFish.Count; i++) fishByLevel[Mathf.Clamp(activeNpcFish[i].level, 1, FishCore.MaxLevel)]++;
+        CountNpcPopulation(out int[] fishByLevel, out int[] fishBySlot);
         bool[] available = GetAvailableNpcSlots();
-        if (!HasGameplayParticipants)
+        // 每种有效预制体至少保留一条；种类保底优先于补鱼参考数量，已有鱼只保留、不替换。
+        for (int slot = 0; slot < available.Length; slot++)
         {
-            for (int level = 1; level <= FishCore.MaxLevel; level++)
-            {
-                if (fishByLevel[level] == 0) TrySpawnNpcInLevelRange(level, level, available);
-            }
-            return;
+            if (available[slot] && fishBySlot[slot] == 0) TrySpawnNpcSlot(slot, available, fishByLevel, fishBySlot);
         }
+        if (!HasGameplayParticipants) return;
 
-        RefillEdibleNpcFish(fishByLevel, available, fillAll);
+        RefillEdibleNpcFish(fishByLevel, fishBySlot, available, fillAll);
     }
 
-    private void RefillEdibleNpcFish(int[] fishByLevel, bool[] available, bool fillAll)
+    private void RefillEdibleNpcFish(int[] fishByLevel, int[] fishBySlot, bool[] available, bool fillAll)
     {
         int target = GetEdibleNpcTargetCount();
         if (target <= 0) return;
@@ -1298,6 +1484,7 @@ public class FishManager : MonoBehaviour
         if (playerCount == 0) return; // 玩家等待复活期间暂停按等级补鱼。
 
         bool madness = activeEventType == 1 && Time.time < activeEventEndTime;
+        float targetAverage = GetAveragePlayerLevel();
         int budget = fillAll ? target : (madness ? Mathf.Max(1, madnessNpcSpawnPerTick) : 1);
         int coveredPlayers = 0;
         int edibleFish = 0;
@@ -1311,7 +1498,7 @@ public class FishManager : MonoBehaviour
             int demand = (int)(((long)target * coveredPlayers + playerCount - 1) / playerCount);
             while (edibleFish < demand && budget > 0)
             {
-                if (TrySpawnNpcInLevelRange(1, level, available) == null) break;
+                if (TrySpawnNpcInLevelRange(1, level, available, fishByLevel, fishBySlot, targetAverage) == null) break;
                 edibleFish++;
                 budget--;
             }
@@ -1321,6 +1508,7 @@ public class FishManager : MonoBehaviour
     public void NotifyFishDespawned(FishCore fish)
     {
         if (fish == null) return;
+        if (runtimeConfig != null) runtimeConfig.ForgetInstance(fish.gameObject);
         ReleaseFishItemEffects(fish);
         ReleaseEquippedVorticesForOwner(fish);
         if (activeNpcFish.Remove(fish)) npcSwimModesDirty = true;
@@ -1388,6 +1576,7 @@ public class FishManager : MonoBehaviour
 
     public void NotifyItemDespawned(GameObject item)
     {
+        if (runtimeConfig != null && item != null) runtimeConfig.ForgetInstance(item);
         if (item != null) activeItems.Remove(item);
     }
 
@@ -1457,9 +1646,10 @@ public class FishManager : MonoBehaviour
         }
 
         // 优先在建议位置附近找空位，再逐步扩大到整片水域。
-        for (int attempt = 1; attempt <= NpcSpawnAttempts; attempt++)
+        int attempts = Mathf.Max(1, npcSpawnAttempts);
+        for (int attempt = 1; attempt <= attempts; attempt++)
         {
-            float reach = Mathf.Clamp01(attempt * 2f / NpcSpawnAttempts);
+            float reach = Mathf.Clamp01(attempt * 2f / attempts);
             Vector2 radius = (high - low) * reach;
             Vector2 searchLow = Vector2.Max(low, preferred - radius);
             Vector2 searchHigh = Vector2.Min(high, preferred + radius);
@@ -1484,7 +1674,24 @@ public class FishManager : MonoBehaviour
     public FishCore SpawnFish(GameObject prefab, Vector2 pos, int level, bool isPlayer, long playerId = 0L, string name = "NPC", bool grantSpawnInvincibility = true)
     {
         if (prefab == null) return null;
-        if (!isPlayer && !HasGameplayParticipants && SpecialFish != null && System.Array.IndexOf(SpecialFish, prefab) >= 0) return null;
+        int specialFishType = SpecialFish != null ? System.Array.IndexOf(SpecialFish, prefab) : -1;
+        if (specialFishType >= SpecialFishTypeCount) specialFishType = -1;
+        int npcPrefabSlot = -1;
+        if (!isPlayer && specialFishType < 0)
+        {
+            // 普通NPC先选定目标等级对应的模型，不能把其他等级的模型改级使用。
+            npcPrefabSlot = NPCFish != null ? System.Array.IndexOf(NPCFish, prefab) : -1;
+            if (!IsNpcSlotAvailable(npcPrefabSlot) || GetNpcLevelForSlot(npcPrefabSlot) != level) npcPrefabSlot = GetNpcSlotForLevel(level);
+            if (npcPrefabSlot < 0)
+            {
+                Debug.LogWarning("未配置可用的" + level + "级普通NPC预制体，本次跳过生成。");
+                return null;
+            }
+            prefab = NPCFish[npcPrefabSlot];
+            level = GetNpcLevelForSlot(npcPrefabSlot);
+        }
+        else level = Mathf.Clamp(level, 1, FishCore.MaxLevel);
+        if (!isPlayer && !HasGameplayParticipants && specialFishType >= 0) return null;
         GameObject obj = LeanPool.Spawn(prefab, entityRoot);
         if (obj == null) return null;
 
@@ -1496,34 +1703,15 @@ public class FishManager : MonoBehaviour
             return null;
         }
 
-        // 每次从LeanPool取出都按预制体的原始尺寸应用全局倍率，避免反复缩放造成累计误差。
-        core.level = Mathf.Clamp(level, 1, FishCore.MaxLevel);
+        // 普通NPC的模型和固定等级已在生成前确定，对象池复用时也按同一规则初始化。
+        core.level = level;
         core.isPlayer = isPlayer;
         core.playerName = name;
         core.playerId = playerId;
-        core.specialFishType = -1;
-        core.npcPrefabSlot = -1;
-        for (int i = 0; SpecialFish != null && i < SpecialFish.Length && i < SpecialFishTypeCount; i++)
-        {
-            if (SpecialFish[i] == prefab)
-            {
-                core.specialFishType = i;
-                break;
-            }
-        }
-        if (!isPlayer && core.specialFishType < 0 && NPCFish != null)
-        {
-            for (int i = 0; i < NPCFish.Length; i++)
-            {
-                if (NPCFish[i] == prefab)
-                {
-                    core.npcPrefabSlot = i;
-                    core.level = GetNpcLevelForSlot(i);
-                    break;
-                }
-            }
-        }
+        core.specialFishType = specialFishType;
+        core.npcPrefabSlot = npcPrefabSlot;
 
+        // 每次从LeanPool取出都按预制体的原始尺寸应用全局倍率，避免反复缩放造成累计误差。
         core.ApplyGlobalSizeMultiplier(GetFishSizeScale(core));
         pos = ClampPosition(pos);
         if (!isPlayer && core.specialFishType < 0 && !TryFindNpcSpawnPosition(core, pos, out pos))
@@ -1550,9 +1738,10 @@ public class FishManager : MonoBehaviour
         core.canEatHigher = false;
         core.SetBoosting(false);
         core.SetBoostMultiplier(localBoostMultiplier);
-        core.speedMultiplier = core.specialFishType == LightningFishType ? 1.5f : (core.specialFishType == SharkFishType ? Mathf.Max(1f, sharkSpeedMultiplier) : 1f);
+        core.speedMultiplier = core.specialFishType == LightningFishType ? Mathf.Max(0f, lightningFishSpeedMultiplier) : (core.specialFishType == SharkFishType ? Mathf.Max(1f, sharkSpeedMultiplier) : 1f);
         core.baseSpeed = globalBaseSpeed;
         core.RefreshLevelSpeed();
+        if (runtimeConfig != null) runtimeConfig.RegisterFish(core);
 
         if (isPlayer)
         {
@@ -1594,7 +1783,7 @@ public class FishManager : MonoBehaviour
             if (playerId == 0L) localKeyboardFish = core;
         }
         if (core.specialFishType == SharkFishType) sharkFish = core;
-        if (core.specialFishType == GiantFishType) core.StartSpecialLifetime(10f);
+        if (core.specialFishType == GiantFishType) core.StartSpecialLifetime(Mathf.Max(0.1f, giantFishLifetime));
         if (isPlayer)
         {
             UpdateParticipationState();
@@ -1845,7 +2034,7 @@ public class FishManager : MonoBehaviour
             if (fishVisuals != null && fishVisuals.TryGetBodyBounds(out bodyBounds))
             {
                 float diameter = Mathf.Max(bodyBounds.size.x, bodyBounds.size.y);
-                if (diameter > 0.001f) return diameter * 1.5f;
+                if (diameter > 0.001f) return diameter * Mathf.Max(0f, itemVortexBodyRadiusMultiplier);
             }
         }
 
@@ -2041,7 +2230,7 @@ public class FishManager : MonoBehaviour
 
     private System.Collections.IEnumerator RespawnPlayerAfterDelay(long playerId, string playerName, Vector3 spawnPosition, int respawnLevel, int respawnTicket)
     {
-        yield return new WaitForSeconds(3f);
+        yield return new WaitForSeconds(Mathf.Max(0f, playerRespawnDelay));
         int currentTicket;
         if (!respawnTickets.TryGetValue(playerId, out currentTicket) || currentTicket != respawnTicket) yield break;
         respawnTickets.Remove(playerId);
@@ -2157,7 +2346,7 @@ public class FishManager : MonoBehaviour
         if (BeEatenEff == null) return;
         GameObject effObj = LeanPool.Spawn(BeEatenEff, entityRoot);
         effObj.transform.position = new Vector3(pos.x, pos.y, ActiveFishPlaneZ);
-        LeanPool.Despawn(effObj, 1.5f);
+        LeanPool.Despawn(effObj, Mathf.Max(0f, eatenEffectDuration));
     }
 
     private Rect GetCentralSpawnRect(float centerRatio)
@@ -2322,6 +2511,7 @@ public class FishManager : MonoBehaviour
 
         itemBase.PrepareForWorldSpawn();
         itemBase.type = desiredType;
+        if (runtimeConfig != null) runtimeConfig.RegisterInstance(itemObj, "Items[" + itemType + "]");
         activeItems.Remove(itemObj);
         activeItems.Add(itemObj);
     }
@@ -2362,7 +2552,7 @@ public class FishManager : MonoBehaviour
         {
             activeEventEndTime = Time.time + Mathf.Max(1f, madnessEventDuration);
             nextNpcPopulationCheck = Time.time;
-            nextDarknessTime = Time.time + Random.Range(0.5f, 2f);
+            nextDarknessTime = Time.time + Random.Range(Mathf.Min(darknessFirstDelayMin, darknessFirstDelayMax), Mathf.Max(darknessFirstDelayMin, darknessFirstDelayMax));
             darknessEndTime = 0f;
         }
         else if (activeEventType == 2)
@@ -2411,6 +2601,8 @@ public class FishManager : MonoBehaviour
 
     private void TickMadnessDarkness()
     {
+        if (!darknessEnabled) { StopMadnessDarkness(); return; }
+        RefreshDarknessAppearance();
         if (darknessEffectInstance != null && Time.time >= darknessEndTime)
             StopMadnessDarkness();
 
@@ -2429,7 +2621,7 @@ public class FishManager : MonoBehaviour
         if (generatedOverlayPrefab != null) return generatedOverlayPrefab;
 
         generatedOverlayTexture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-        Color[] colors = { Color.black, Color.black, Color.black, Color.black };
+        Color[] colors = { Color.white, Color.white, Color.white, Color.white };
         generatedOverlayTexture.SetPixels(colors);
         generatedOverlayTexture.Apply();
         generatedOverlaySprite = Sprite.Create(generatedOverlayTexture, new Rect(0f, 0f, 2f, 2f), new Vector2(0.5f, 0.5f), 1f);
@@ -2438,7 +2630,7 @@ public class FishManager : MonoBehaviour
         generatedOverlayPrefab.transform.position = new Vector3(99999f, 99999f, 99999f);
         SpriteRenderer renderer = generatedOverlayPrefab.AddComponent<SpriteRenderer>();
         renderer.sprite = generatedOverlaySprite;
-        renderer.sortingOrder = 32000;
+        renderer.sortingOrder = darknessSortingOrder;
         generatedOverlayPrefab.SetActive(false);
         return generatedOverlayPrefab;
     }
@@ -2451,21 +2643,33 @@ public class FishManager : MonoBehaviour
 
         darknessEffectInstance.SetActive(true);
         darknessEffectInstance.transform.position = new Vector3( (minBounds.x + maxBounds.x) * 0.5f, (minBounds.y + maxBounds.y) * 0.5f, ActiveFishPlaneZ - 0.05f);
-        darknessEffectInstance.transform.localScale = new Vector3( Mathf.Max(0.1f, maxBounds.x - minBounds.x) * 1.15f, Mathf.Max(0.1f, maxBounds.y - minBounds.y) * 1.15f, 1f);
+        darknessEffectInstance.transform.localScale = new Vector3(Mathf.Max(0.1f, maxBounds.x - minBounds.x) * darknessCoverage, Mathf.Max(0.1f, maxBounds.y - minBounds.y) * darknessCoverage, 1f);
         // 黑暗遮罩挂在 EntityRoot 下后，使用指定局部 Z 层级覆盖全屏。
         Vector3 darknessLocalPosition = darknessEffectInstance.transform.localPosition;
-        darknessLocalPosition.z = -12f;
+        darknessLocalPosition.z = darknessLocalZ;
         darknessEffectInstance.transform.localPosition = darknessLocalPosition;
 
         darknessRenderer = darknessEffectInstance.GetComponentInChildren<SpriteRenderer>();
-        if (darknessRenderer != null)
-        {
-            darknessRenderer.sortingOrder = 32000;
-            Color color = darknessRenderer.color;
-            color.a = Mathf.Clamp01(darknessOpacity);
-            darknessRenderer.color = color;
-        }
+        RefreshDarknessAppearance();
         RestartPooledParticles(darknessEffectInstance);
+    }
+
+    public void RefreshDarknessAppearance()
+    {
+        if (!darknessEnabled) { StopMadnessDarkness(); return; }
+        if (darknessRenderer == null || darknessEffectInstance == null) return;
+        Color color = darknessColor;
+        color.a = Mathf.Clamp01(darknessOpacity) * Mathf.Clamp01(color.a);
+        darknessRenderer.color = color;
+        darknessRenderer.sortingOrder = darknessSortingOrder;
+        Vector3 worldPosition = darknessEffectInstance.transform.position;
+        worldPosition.x = (minBounds.x + maxBounds.x) * 0.5f;
+        worldPosition.y = (minBounds.y + maxBounds.y) * 0.5f;
+        darknessEffectInstance.transform.position = worldPosition;
+        Vector3 position = darknessEffectInstance.transform.localPosition;
+        position.z = darknessLocalZ;
+        darknessEffectInstance.transform.localPosition = position;
+        darknessEffectInstance.transform.localScale = new Vector3(Mathf.Max(0.1f, maxBounds.x - minBounds.x) * Mathf.Max(1f, darknessCoverage), Mathf.Max(0.1f, maxBounds.y - minBounds.y) * Mathf.Max(1f, darknessCoverage), 1f);
     }
 
     private void StopMadnessDarkness()
@@ -2666,7 +2870,7 @@ public class FishManager : MonoBehaviour
 
             if (Time.time >= state.nextTurnTime)
             {
-                float angle = Random.Range(-85f, 85f) * Mathf.Deg2Rad;
+                float angle = Random.Range(-vortexTurnAngle, vortexTurnAngle) * Mathf.Deg2Rad;
                 float sine = Mathf.Sin(angle);
                 float cosine = Mathf.Cos(angle);
                 state.direction = new Vector2(state.direction.x * cosine - state.direction.y * sine, state.direction.x * sine + state.direction.y * cosine).normalized;
@@ -2755,8 +2959,22 @@ public class FishManager : MonoBehaviour
         return cachedNpcSchoolSettingsHash != GetNpcSchoolSettingsHash();
     }
 
+    private void NormalizeLevelThresholds(bool syncRuntime = true)
+    {
+        int[] defaults = { 10, 45, 100, 175, 275, 400, 700, 1000, 1400 };
+        if (levelThresholds == null || levelThresholds.Length != defaults.Length)
+        {
+            int offset = levelThresholds != null && (levelThresholds.Length == 9 || levelThresholds.Length == 10) && levelThresholds[0] == 0 ? 1 : 0;
+            if (levelThresholds != null) System.Array.Copy(levelThresholds, offset, defaults, 0, Mathf.Min(levelThresholds.Length - offset, defaults.Length));
+            levelThresholds = defaults;
+        }
+        for (int i = 0; i < levelThresholds.Length; i++) levelThresholds[i] = Mathf.Max(1, levelThresholds[i]);
+        if (syncRuntime) System.Array.Copy(levelThresholds, FishCore.LevelThresholds, Mathf.Min(levelThresholds.Length, FishCore.LevelThresholds.Length));
+    }
+
     public void NotifyRuntimeConfigApplied()
     {
+        NormalizeLevelThresholds();
         npcSchoolsDirty = npcSchoolsDirty || HaveNpcSchoolSettingsChanged();
         playerDeathLevelLoss = Mathf.Max(0, playerDeathLevelLoss);
         npcFishScale = Mathf.Clamp(npcFishScale, 0f, 5f);
@@ -2765,7 +2983,18 @@ public class FishManager : MonoBehaviour
         giantFishScale = Mathf.Clamp(giantFishScale, 0f, 5f);
         sharkFishScale = Mathf.Clamp(sharkFishScale, 0f, 5f);
         ApplyFishSizesToActiveFish();
+        if (runtimeConfig != null) runtimeConfig.ApplyToRegisteredInstances();
+        for (int i = 0; i < allActiveFish.Count; i++)
+        {
+            FishCore fish = allActiveFish[i];
+            if (fish == null || !fish.gameObject.activeInHierarchy || fish.isDead) continue;
+            fish.SetBoostMultiplier(localBoostMultiplier);
+            if (!fish.isPlayer && fish.specialFishType == LightningFishType) fish.speedMultiplier = Mathf.Max(0f, lightningFishSpeedMultiplier);
+            if (!fish.isPlayer && fish.specialFishType == SharkFishType) fish.speedMultiplier = Mathf.Max(1f, sharkSpeedMultiplier);
+            fish.RefreshRuntimePresentation();
+        }
         if (mainCamera != null) CalculateScreenBounds();
+        RefreshDarknessAppearance();
         nextNpcPopulationCheck = Mathf.Min(nextNpcPopulationCheck, Time.time + 0.1f);
         nextItemSpawnTime = Mathf.Min(nextItemSpawnTime, Time.time + 0.1f);
         if (!hasStartedSpecialEvent) nextSpecialEventType = Mathf.Clamp(firstSpecialEventType, 1, 3);
