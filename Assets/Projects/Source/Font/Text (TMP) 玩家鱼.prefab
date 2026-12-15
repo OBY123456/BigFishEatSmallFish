@@ -97,7 +97,7 @@ MonoBehaviour:
   m_material: {fileID: 0}
   m_sharedMaterial: {fileID: 0}
   m_isDefaultMaterial: 0
-  m_padding: 1.25
+  m_padding: 1.97
   m_renderer: {fileID: 5814759566723719611}
   m_meshFilter: {fileID: 2942532582492268751}
   m_TextComponent: {fileID: 7373806083238310730}
@@ -160,7 +160,7 @@ MeshRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 1814009228791029662, guid: 63747277a38fa5041a6c3c5d9c4bf8be, type: 2}
+  - {fileID: 2100000, guid: 21b51248ad20366449c72faf829f1a46, type: 2}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0
@@ -219,8 +219,7 @@ MonoBehaviour:
   m_text: "Level 10 \u6211\u7684\u963F\u677E\u5927"
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 63747277a38fa5041a6c3c5d9c4bf8be, type: 2}
-  m_sharedMaterial: {fileID: 1814009228791029662, guid: 63747277a38fa5041a6c3c5d9c4bf8be,
-    type: 2}
+  m_sharedMaterial: {fileID: 2100000, guid: 21b51248ad20366449c72faf829f1a46, type: 2}
   m_fontSharedMaterials: []
   m_fontMaterial: {fileID: 0}
   m_fontMaterials: []

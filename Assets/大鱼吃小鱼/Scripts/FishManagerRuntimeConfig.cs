@@ -500,7 +500,8 @@ public class FishManagerRuntimeConfig : MonoBehaviour
             if (values.ContainsKey(scaleNames[i])) continue;
             JObject entry = new JObject();
             entry["name"] = scaleNames[i];
-            entry["value"] = Mathf.Clamp(scale, 0f, 2f);
+            // entry["value"] = Mathf.Clamp(scale, 0f, 2f);
+            entry["value"] = Mathf.Clamp(scale, 0f, 5f);
             entries.Add(entry);
         }
     }
@@ -712,11 +713,14 @@ public class FishManagerRuntimeConfig : MonoBehaviour
         if (field.Profile.Length == 0 && type == typeof(float) && (FishManager.IsFishSizeParameter(field.Name) || field.Name == nameof(FishManager.darknessOpacity)))
         {
             bool size = FishManager.IsFishSizeParameter(field.Name);
-            float before = Mathf.Clamp((float)field.GetValue(manager), 0f, size ? 2f : 1f);
+            float limit = size ? 5f : 1f;
+            // float before = Mathf.Clamp((float)field.GetValue(manager), 0f, 2f);
+            float before = Mathf.Clamp((float)field.GetValue(manager), 0f, limit);
             GUILayout.BeginHorizontal();
             GUILayout.Label(size ? "实时大小" : "实时暗度", keyStyle, GUILayout.Width(62f));
-            float after = GUILayout.HorizontalSlider(before, 0f, size ? 2f : 1f, GUILayout.ExpandWidth(true), GUILayout.MinWidth(90f));
-            GUILayout.Label(after.ToString("F2", CultureInfo.InvariantCulture), keyStyle, GUILayout.Width(48f));
+            // float after = GUILayout.HorizontalSlider(before, 0f, 2f, GUILayout.ExpandWidth(true), GUILayout.MinWidth(100f));
+            float after = GUILayout.HorizontalSlider(before, 0f, limit, GUILayout.ExpandWidth(true), GUILayout.MinWidth(size ? 100f : 90f));
+            GUILayout.Label(after.ToString("F2", CultureInfo.InvariantCulture), keyStyle, GUILayout.Width(size ? 52f : 48f));
             GUILayout.EndHorizontal();
             if (!Mathf.Approximately(after, before))
             {
@@ -762,7 +766,7 @@ public class FishManagerRuntimeConfig : MonoBehaviour
                 DrawTextInput(field.Name + "[" + index + "]", GUILayout.Width(Mathf.Min(140f, Mathf.Max(40f, safeWidth - 105f))), GUILayout.MinHeight(27f));
                 GUILayout.EndHorizontal();
             }
-            if (experience) GUILayout.Label("每项是该次升级需要的经验；升级后经验清零，9级封顶。", keyStyle);
+            if (experience) GUILayout.Label("每项是该次升级需要的经验；升级后经验清零，10级封顶。", keyStyle);
         }
         else if (IsEditableType(type)) DrawTextInput(field.Name, GUILayout.Width(Mathf.Min(220f, safeWidth)), GUILayout.MinHeight(27f));
     }

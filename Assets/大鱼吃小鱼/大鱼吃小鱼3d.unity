@@ -15897,11 +15897,11 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: a54b0081bee65b847a7f6122784d82b7, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  levelThresholds: 0a0000002d00000064000000af0000001301000090010000bc020000e8030000
+  levelThresholds: 0a0000002d00000064000000af0000001301000090010000bc020000e803000078050000
   eatFishExperience: 10
   huntingExperienceMultiplier: 1.5
   shieldExperiencePenalty: 20
-  lightningBuffSpeedMultiplier: 1.3
+  lightningBuffSpeedMultiplier: 1.6
   lightningFishSpeedMultiplier: 1.5
   giantBonusLevels: 1
   giantFishLifetime: 10
@@ -15945,17 +15945,19 @@ MonoBehaviour:
   darknessLocalZ: -12
   darknessSortingOrder: 32000
   globalBaseSpeed: 5
+  levelSizeGrowth: 0.05
   npcFishScale: 1
   playerFishScale: 1
   lightningFishScale: 1
   giantFishScale: 1
   sharkFishScale: 1
+  sharkExtraScale: 2.15
   legacyFishScale: 1
   hasMigratedFishSizes: 1
   hasMigratedNpcDefaults: 1
   hasRestoredNpcTurnSpeed: 1
-  levelSpeedIncreasePerLevel: 0.1
-  initialNpcCount: 35
+  levelSpeedIncreasePerLevel: 0.08
+  initialNpcCount: 5
   npcJoinPreyCount: 6
   npcNearbyLevelSpread: 1.6
   npcDiversityWeight: 0.15
@@ -16008,6 +16010,7 @@ MonoBehaviour:
   PlayerFish:
   - {fileID: 1527503632038276897, guid: 15e6ffd9670e441438c6d0e6002f9a3f, type: 3}
   - {fileID: 8598650563335895737, guid: 6562f13fea2e12642b7c544b6815e96f, type: 3}
+  - {fileID: 4357239480464382634, guid: 5f62c0ee4e94fe84285e5566a1f77f01, type: 3}
   - {fileID: 4357239480464382634, guid: 75b4cc1a25b376240b1318fd0c714149, type: 3}
   - {fileID: 3324965988544657075, guid: 6fe38703cfb6f1a4abfce587704faf84, type: 3}
   - {fileID: 6227377035573389004, guid: a2e3c0712f2147c4fa0349c7f710971c, type: 3}
@@ -16081,7 +16084,7 @@ MonoBehaviour:
   darknessFlashDuration: 2
   darknessFlashIntervalMin: 3
   darknessFlashIntervalMax: 6
-  darknessOpacity: 0.72
+  darknessOpacity: 0.5
   auroraEventDuration: 15
   auroraScoreMultiplier: 1.5
   vortexStormDuration: 18

@@ -30,7 +30,7 @@ Transform:
   m_GameObject: {fileID: 6947190804934553601}
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: 1.69, y: 3.31, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_LocalScale: {x: 0.85, y: 0.85, z: 0.85}
   m_Children:
   - {fileID: 7940775589772527985}
   - {fileID: 7486064807757345173}
@@ -14436,12 +14436,12 @@ PrefabInstance:
     - target: {fileID: 6897463978134276675, guid: f100152031212a341bbab5ac8536e5a1,
         type: 3}
       propertyPath: m_fontSize
-      value: 2
+      value: 1.5
       objectReference: {fileID: 0}
     - target: {fileID: 6897463978134276675, guid: f100152031212a341bbab5ac8536e5a1,
         type: 3}
       propertyPath: m_fontSizeBase
-      value: 2
+      value: 1.5
       objectReference: {fileID: 0}
     - target: {fileID: 6897463978134276675, guid: f100152031212a341bbab5ac8536e5a1,
         type: 3}

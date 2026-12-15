@@ -3,8 +3,8 @@ using Lean.Pool;
 
 public class FishCore : MonoBehaviour
 {
-    public const int MaxLevel = 9;
-    [Header("鱼的当前等级，游戏最高等级为9")]
+    public const int MaxLevel = 10;
+    [Header("鱼的当前等级，游戏最高等级为10")]
     [Range(1, MaxLevel)]
     public int level = 1;
     [Header("玩家当前经验，升级后清零")]
@@ -18,7 +18,7 @@ public class FishCore : MonoBehaviour
     [Header("单条鱼的基础游动速度，世界单位/秒")]
     public float baseSpeed = 5f;
 
-    public static readonly int[] LevelThresholds = { 10, 45, 100, 175, 275, 400, 700, 1000 };
+    public static readonly int[] LevelThresholds = { 10, 45, 100, 175, 275, 400, 700, 1000, 1400 };
 
     public static int GetRequiredExperience(int currentLevel)
     {
@@ -26,7 +26,6 @@ public class FishCore : MonoBehaviour
         int index = Mathf.Clamp(currentLevel - 1, 0, LevelThresholds.Length - 1);
         return Mathf.Max(1, LevelThresholds[index]);
     }
-
     [Header("已累计获得的成长值")]
     public int currentGrowth = 0;
 
@@ -123,7 +122,7 @@ public class FishCore : MonoBehaviour
             hasCachedOriginalRootLocalScale = true;
         }
 
-        float safeMultiplier = Mathf.Clamp(multiplier, 0f, 2f);
+        float safeMultiplier = Mathf.Clamp(multiplier, 0f, 5f);
         transform.localScale = originalRootLocalScale * safeMultiplier;
     }
 
@@ -516,7 +515,7 @@ public class FishCore : MonoBehaviour
     private bool CheckLevelUp()
     {
         if (!isPlayer) return false;
-        // 9级封顶：经验不再累计，头顶只显示玩家名字和等级。
+        // 10级封顶：经验不再累计，头顶只显示玩家名字和等级。
         if (level >= MaxLevel)
         {
             score = 0;
